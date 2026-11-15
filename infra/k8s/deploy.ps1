@@ -1,4 +1,4 @@
-# Sobe TUDO no Kubernetes local (kind): cluster, imagens, ingress, metrics-server, broker, banco e servicos.
+﻿# Sobe TUDO no Kubernetes local (kind): cluster, imagens, ingress, metrics-server, broker, banco e servicos.
 # Uso (PowerShell, a partir da raiz do repositorio):
 #   powershell -ExecutionPolicy Bypass -File .\infra\k8s\deploy.ps1
 # Pre-requisitos: Docker Desktop (aberto), kind e kubectl no PATH. Veja infra\k8s\README.md.
@@ -63,5 +63,5 @@ Write-Host 'PRONTO. Falta um passo manual (uma unica vez), como Administrador:' 
 Write-Host '  Adicione esta linha ao arquivo C:\Windows\System32\drivers\etc\hosts :'
 Write-Host '      127.0.0.1 api.coletafeira.local'
 Write-Host ''
-Write-Host 'Depois teste:  curl.exe http://api.coletafeira.local:8080/bairros'
-Write-Host 'E o fluxo todo: $env:BASE_URL="http://api.coletafeira.local:8080"; node scripts\smoke-test.js'
+Write-Host 'Depois teste:  curl.exe http://api.coletafeira.local:8088/bairros'
+Write-Host 'E o fluxo todo: $env:BASE_URL="http://api.coletafeira.local:8088"; node scripts\smoke-test.js'

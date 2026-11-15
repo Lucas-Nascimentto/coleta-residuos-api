@@ -1,4 +1,4 @@
-# Kubernetes local (kind) + RabbitMQ
+﻿# Kubernetes local (kind) + RabbitMQ
 
 Executa a plataforma completa na sua máquina, **sem custo e sem conta em nuvem**.
 
@@ -44,8 +44,8 @@ como **Administrador** e adicione ao arquivo `C:\Windows\System32\drivers\etc\ho
 Teste:
 
 ```powershell
-curl.exe http://api.coletafeira.local:8080/bairros
-$env:BASE_URL = "http://api.coletafeira.local:8080"; node scripts\smoke-test.js
+curl.exe http://api.coletafeira.local:8088/bairros
+$env:BASE_URL = "http://api.coletafeira.local:8088"; node scripts\smoke-test.js
 ```
 
 Para derrubar tudo: `powershell -ExecutionPolicy Bypass -File .\infra\k8s\destroy.ps1`
@@ -80,7 +80,7 @@ Se não escalar na sua máquina, aumente o número de laços (`1 2 3 ...`) ou ro
 **4. Mensageria resiliente.** Derrube o consumidor, mude o status e veja a mensagem esperar na fila:
 ```powershell
 kubectl -n coleta scale deployment notificacoes-service --replicas=0
-$api = "http://api.coletafeira.local:8080"
+$api = "http://api.coletafeira.local:8088"
 $o = Invoke-RestMethod -Method Post -Uri "$api/ocorrencias" -ContentType "application/json" -Body '{"id_bairro":"BR001","tipo":"acumulo_irregular","descricao":"teste","contato":"maria@exemplo.com"}'
 Invoke-RestMethod -Method Patch -Uri "$api/ocorrencias/$($o.protocolo)/status" -ContentType "application/json" -Headers @{"x-api-key"="chave-dev-operador"} -Body '{"status":"EM_ANALISE"}'
 kubectl -n coleta port-forward svc/rabbitmq 15672:15672      # painel: http://localhost:15672 (coleta / coleta-dev)
@@ -98,7 +98,7 @@ kubectl -n coleta logs deploy/notificacoes-service
 ```powershell
 kubectl -n coleta scale deployment coleta-service --replicas=0
 # repita o POST /ocorrencias 4x: as 3 primeiras falham (503) e o circuito abre; a 4a falha instantaneamente
-curl.exe http://api.coletafeira.local:8080/ocorrencias/OC-2026-0001      # consulta continua funcionando
+curl.exe http://api.coletafeira.local:8088/ocorrencias/OC-2026-0001      # consulta continua funcionando
 kubectl -n coleta scale deployment coleta-service --replicas=2
 ```
 Dez segundos depois do Coleta voltar, o circuito fecha sozinho.

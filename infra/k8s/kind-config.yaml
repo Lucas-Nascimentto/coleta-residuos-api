@@ -1,4 +1,4 @@
-# Cluster local com kind (Kubernetes dentro do Docker). A porta 8080 do seu PC chega no Ingress.
+﻿# Cluster local com kind (Kubernetes dentro do Docker). A porta 8088 do seu PC chega no Ingress.
 kind: Cluster
 apiVersion: kind.x-k8s.io/v1alpha4
 nodes:
@@ -10,4 +10,4 @@ nodes:
           kubeletExtraArgs:
             node-labels: "ingress-ready=true"
     extraPortMappings:
-      - {containerPort: 80, hostPort: 8080, protocol: TCP}
+      - {containerPort: 80, hostPort: 8088, protocol: TCP}
