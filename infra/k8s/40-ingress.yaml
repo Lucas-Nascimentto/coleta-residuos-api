@@ -1,0 +1,19 @@
+# Ponto único de entrada (papel do API Gateway nesta etapa) + DNS de borda: api.coletafeira.local
+# Requer o ingress-nginx e a linha "127.0.0.1 api.coletafeira.local" no arquivo hosts (ver README desta pasta).
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: coleta-api
+  namespace: coleta
+  annotations:
+    nginx.ingress.kubernetes.io/limit-rps: "20"          # rate limiting por IP (protege contra spam de ocorrências)
+    nginx.ingress.kubernetes.io/proxy-body-size: "16k"
+spec:
+  ingressClassName: nginx
+  rules:
+    - host: api.coletafeira.local
+      http:
+        paths:
+          - {path: /bairros, pathType: Prefix, backend: {service: {name: coleta-service, port: {number: 80}}}}
+          - {path: /ecopontos, pathType: Prefix, backend: {service: {name: ecopontos-service, port: {number: 80}}}}
+          - {path: /ocorrencias, pathType: Prefix, backend: {service: {name: ocorrencias-service, port: {number: 80}}}}

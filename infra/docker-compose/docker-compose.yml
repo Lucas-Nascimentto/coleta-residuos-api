@@ -1,0 +1,74 @@
+# Ambiente local completo: docker compose up --build   (a partir desta pasta)
+# Painel do RabbitMQ: http://localhost:15672  (usuário/senha: coleta / coleta-dev)
+name: coleta-residuos
+
+x-servico: &servico
+  restart: unless-stopped
+  environment: &env-base
+    PORT: "3000"
+    TZ_NEGOCIO: America/Bahia
+
+services:
+  rabbitmq:
+    image: rabbitmq:3.13-management-alpine
+    environment:
+      RABBITMQ_DEFAULT_USER: coleta
+      RABBITMQ_DEFAULT_PASS: coleta-dev
+    ports: ["5672:5672", "15672:15672"]
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "-q", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+  mongo:
+    image: mongo:7
+    ports: ["27017:27017"]
+    healthcheck:
+      test: ["CMD", "mongosh", "--quiet", "--eval", "db.adminCommand('ping').ok"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+  coleta-service:
+    <<: *servico
+    build: ../../services/coleta-service
+    ports: ["3001:3000"]
+    healthcheck: &hc
+      test: ["CMD", "wget", "-qO-", "http://localhost:3000/health"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+
+  ecopontos-service:
+    <<: *servico
+    build: ../../services/ecopontos-service
+    ports: ["3002:3000"]
+    healthcheck: *hc
+
+  ocorrencias-service:
+    <<: *servico
+    build: ../../services/ocorrencias-service
+    ports: ["3003:3000"]
+    environment:
+      <<: *env-base
+      COLETA_SERVICE_URL: http://coleta-service:3000   # DNS interno do compose
+      RABBITMQ_URL: amqp://coleta:coleta-dev@rabbitmq:5672
+      MONGO_URL: mongodb://mongo:27017
+      OPERADOR_API_KEY: chave-dev-operador
+    depends_on:
+      rabbitmq: { condition: service_healthy }
+      mongo: { condition: service_healthy }
+      coleta-service: { condition: service_healthy }
+    healthcheck: *hc
+
+  notificacoes-service:
+    <<: *servico
+    build: ../../services/notificacoes-service
+    ports: ["3004:3000"]
+    environment:
+      <<: *env-base
+      RABBITMQ_URL: amqp://coleta:coleta-dev@rabbitmq:5672
+    depends_on:
+      rabbitmq: { condition: service_healthy }
+    healthcheck: *hc

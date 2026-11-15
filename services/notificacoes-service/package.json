@@ -1,0 +1,9 @@
+{
+  "name": "notificacoes-service",
+  "version": "1.0.0",
+  "description": "Notificações Service - consome eventos de ocorrências e notifica o cidadão (retry + DLQ)",
+  "main": "src/consumidor.js",
+  "scripts": { "start": "node src/consumidor.js", "dev": "node --watch src/consumidor.js" },
+  "dependencies": { "amqplib": "^0.10.4" },
+  "license": "MIT"
+}

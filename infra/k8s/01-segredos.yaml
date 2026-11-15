@@ -1,0 +1,14 @@
+# ATENÇÃO: valores de DESENVOLVIMENTO, apenas para o cluster local.
+# Em produção estes valores vêm do AWS Secrets Manager (ex.: External Secrets Operator) e NUNCA vão para o Git.
+apiVersion: v1
+kind: Secret
+metadata:
+  name: coleta-segredos
+  namespace: coleta
+type: Opaque
+stringData:
+  RABBITMQ_URL: amqp://coleta:coleta-dev@rabbitmq:5672
+  MONGO_URL: mongodb://mongo:27017
+  OPERADOR_API_KEY: chave-dev-operador
+  RABBITMQ_DEFAULT_USER: coleta
+  RABBITMQ_DEFAULT_PASS: coleta-dev

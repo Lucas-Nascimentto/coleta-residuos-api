@@ -1,0 +1,52 @@
+name: CI
+
+on:
+  push:
+    branches: [master]
+  pull_request:
+
+jobs:
+  testes:
+    name: Testes e verificação de sintaxe
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Coleta Service - testes unitários
+        working-directory: services/coleta-service
+        run: |
+          npm ci
+          npm test
+      - name: Demais serviços - instalação e verificação de sintaxe
+        run: |
+          for s in ecopontos-service ocorrencias-service notificacoes-service; do
+            (cd services/$s && npm ci && for f in src/*.js; do node --check "$f"; done)
+          done
+
+  docker:
+    name: Build da imagem (${{ matrix.servico }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        servico: [coleta-service, ecopontos-service, ocorrencias-service, notificacoes-service]
+    steps:
+      - uses: actions/checkout@v4
+      - run: docker build -t coleta/${{ matrix.servico }}:ci services/${{ matrix.servico }}
+
+  manifests:
+    name: Validação dos manifests do Kubernetes
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Validar YAML dos manifests e do compose
+        run: |
+          pip install pyyaml -q
+          python - <<'PY'
+          import glob, yaml
+          for f in sorted(glob.glob('infra/k8s/[0-9]*.yaml')) + ['infra/docker-compose/docker-compose.yml']:
+              list(yaml.safe_load_all(open(f)))
+              print('ok', f)
+          PY

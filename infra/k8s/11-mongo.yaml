@@ -1,0 +1,39 @@
+# Banco do Ocorrências Service (database per service). Dev: sem volume persistente.
+# Produção: MongoDB Atlas / DocumentDB com backups automáticos.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: mongo
+  namespace: coleta
+  labels: {app: mongo}
+spec:
+  replicas: 1
+  selector:
+    matchLabels: {app: mongo}
+  template:
+    metadata:
+      labels: {app: mongo}
+    spec:
+      containers:
+        - name: mongo
+          image: mongo:7
+          ports:
+            - containerPort: 27017
+          readinessProbe:
+            exec: {command: ["mongosh", "--quiet", "--eval", "db.adminCommand('ping').ok"]}
+            initialDelaySeconds: 10
+            periodSeconds: 10
+            timeoutSeconds: 5
+          resources:
+            requests: {cpu: 100m, memory: 256Mi}
+            limits: {memory: 512Mi}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: mongo
+  namespace: coleta
+spec:
+  selector: {app: mongo}
+  ports:
+    - {port: 27017, targetPort: 27017}

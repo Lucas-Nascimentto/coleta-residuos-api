@@ -1,0 +1,9 @@
+{
+  "name": "ecopontos-service",
+  "version": "1.0.0",
+  "description": "Ecopontos Service - pontos de entrega voluntária, filtro por material e proximidade",
+  "main": "src/server.js",
+  "scripts": { "start": "node src/server.js", "dev": "node --watch src/server.js" },
+  "dependencies": { "express": "^4.19.2" },
+  "license": "MIT"
+}

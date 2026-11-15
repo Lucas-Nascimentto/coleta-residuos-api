@@ -1,0 +1,36 @@
+# Cada serviço escala sozinho e por um motivo próprio (seção 6 do README raiz).
+# Requer o metrics-server (ver README desta pasta). Notificações escalaria por tamanho da fila (KEDA) - fora do escopo local.
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata: {name: coleta-service, namespace: coleta}
+spec:
+  scaleTargetRef: {apiVersion: apps/v1, kind: Deployment, name: coleta-service}
+  minReplicas: 2
+  maxReplicas: 6
+  metrics:
+    - type: Resource
+      resource: {name: cpu, target: {type: Utilization, averageUtilization: 50}}
+  behavior:
+    scaleDown: {stabilizationWindowSeconds: 60}   # reduz mais rápido para a demonstração
+---
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata: {name: ecopontos-service, namespace: coleta}
+spec:
+  scaleTargetRef: {apiVersion: apps/v1, kind: Deployment, name: ecopontos-service}
+  minReplicas: 2
+  maxReplicas: 4
+  metrics:
+    - type: Resource
+      resource: {name: cpu, target: {type: Utilization, averageUtilization: 50}}
+---
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata: {name: ocorrencias-service, namespace: coleta}
+spec:
+  scaleTargetRef: {apiVersion: apps/v1, kind: Deployment, name: ocorrencias-service}
+  minReplicas: 2
+  maxReplicas: 6
+  metrics:
+    - type: Resource
+      resource: {name: cpu, target: {type: Utilization, averageUtilization: 50}}

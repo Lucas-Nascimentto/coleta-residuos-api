@@ -1,0 +1,62 @@
+# Gerado a partir de um modelo único: os 4 serviços seguem o mesmo padrão (Deployment + Service + probes).
+# Ocorrências Service: picos após temporais. Readiness (/ready) depende só do banco; o broker pode estar fora (outbox).
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: ocorrencias-service
+  namespace: coleta
+  labels: {app: ocorrencias-service}
+spec:
+  replicas: 2
+  selector:
+    matchLabels: {app: ocorrencias-service}
+  strategy:
+    rollingUpdate: {maxUnavailable: 0, maxSurge: 1}   # deploy sem derrubar o serviço
+  template:
+    metadata:
+      labels: {app: ocorrencias-service}
+    spec:
+      terminationGracePeriodSeconds: 20
+      containers:
+        - name: ocorrencias-service
+          image: coleta/ocorrencias-service:dev
+          imagePullPolicy: IfNotPresent      # a imagem é carregada no kind com "kind load docker-image"
+          ports:
+            - containerPort: 3000
+          env:
+            - {name: PORT, value: "3000"}
+            - {name: TZ_NEGOCIO, value: America/Bahia}
+            - {name: COLETA_SERVICE_URL, value: "http://coleta-service"}   # resolvido pelo CoreDNS do cluster
+            - name: RABBITMQ_URL
+              valueFrom: {secretKeyRef: {name: coleta-segredos, key: RABBITMQ_URL}}
+            - name: MONGO_URL
+              valueFrom: {secretKeyRef: {name: coleta-segredos, key: MONGO_URL}}
+            - name: OPERADOR_API_KEY
+              valueFrom: {secretKeyRef: {name: coleta-segredos, key: OPERADOR_API_KEY}}
+          # liveness: o processo travou? Se falhar, o Kubernetes REINICIA o container.
+          livenessProbe:
+            httpGet: {path: /health, port: 3000}
+            initialDelaySeconds: 10
+            periodSeconds: 10
+            failureThreshold: 3
+          # readiness: pode receber tráfego? Se falhar, o pod SAI do Service (sem reiniciar).
+          readinessProbe:
+            httpGet: {path: /ready, port: 3000}
+            initialDelaySeconds: 3
+            periodSeconds: 5
+            failureThreshold: 3
+          # requests são obrigatórios para o HPA calcular % de CPU.
+          resources:
+            requests: {cpu: 50m, memory: 64Mi}
+            limits: {cpu: 250m, memory: 192Mi}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: ocorrencias-service
+  namespace: coleta
+spec:
+  selector: {app: ocorrencias-service}
+  ports:
+    - port: 80          # DNS interno: http://ocorrencias-service (ou ocorrencias-service.coleta.svc.cluster.local)
+      targetPort: 3000

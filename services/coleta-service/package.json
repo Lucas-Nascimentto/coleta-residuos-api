@@ -1,0 +1,15 @@
+{
+  "name": "coleta-service",
+  "version": "1.0.0",
+  "description": "Coleta Service - cronograma por bairro, próxima coleta e status operacional do dia",
+  "main": "src/server.js",
+  "scripts": {
+    "start": "node src/server.js",
+    "dev": "node --watch src/server.js",
+    "test": "node --test"
+  },
+  "dependencies": {
+    "express": "^4.19.2"
+  },
+  "license": "MIT"
+}
