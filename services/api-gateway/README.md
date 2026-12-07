@@ -1,14 +1,7 @@
-# API Gateway
+# api-gateway
 
-**Responsabilidade:** ponto único de entrada do sistema. Valida o JWT emitido
-pelo Auth Service, aplica rate limiting, roteia cada requisição ao serviço de
-domínio correspondente e aplica circuit breaker nas chamadas internas.
+Serve a interface de demonstração e Swagger em `/docs`; encaminha rotas para os serviços com timeout de 8 s, token de serviço de 60 s e Correlation ID. `/diagnostico` mede DNS e latência. Sem banco de negócio.
 
-**Não possui banco de dados próprio** — é stateless, o que permite escalar
-horizontalmente sem coordenação entre réplicas.
+Todos os serviços publicam `/health` e `/metrics`; Ocorrências e Notificações também usam `/ready` para dependências. Logs JSON vão ao stdout e opcionalmente ao Loki com Correlation ID.
 
-**Contrato:** expõe publicamente as rotas agregadas dos serviços internos
-(ver seção 4 do README raiz). O contrato OpenAPI unificado será versionado
-aqui na Etapa 2.
-
-**Status:** esqueleto — código em `src/`, implementação prevista para a Etapa 4.
+Execute pelo [README principal](../../README.md). Build pela raiz: `docker build -f services/Dockerfile --build-arg SERVICE=api-gateway -t coleta/api-gateway:dev .`. Contratos em [docs/openapi.yaml](../../docs/openapi.yaml) e [evento-status.schema.json](../../docs/evento-status.schema.json).

@@ -1,23 +1,5 @@
-# Infraestrutura
+# Infraestrutura local
 
-Infraestrutura como código (IaC) — implementação prevista para etapas
-futuras. As decisões de provisionamento que sustentam o diagrama do README
-raiz estão documentadas aqui.
+Use o [README principal](../README.md) para iniciar o ambiente. `docker-compose/` é a opção rápida com rede privada, duas réplicas e NGINX com DNS dinâmico. `k8s/` acrescenta HPA e reposição automática de pods. `nginx/` contém TLS/balanceamento; `mongo/` inicializa usuários de bancos separados; `observabilidade/` provisiona Prometheus, Loki e Grafana.
 
-## Estrutura
-
-- `terraform/` — provisionamento da VPC, subnets, Load Balancer, EKS, RDS,
-  ElastiCache, Route53, Secrets Manager. Vazio nesta etapa.
-- `docker-compose/` — **ambiente local para desenvolvimento**: todos os
-  serviços + RabbitMQ + MongoDB em containers. Veja `docker-compose.yml`.
-- `k8s/` — **manifests Kubernetes** (Deployments, probes, HPA, Ingress) e scripts
-  para subir um cluster local com kind. Guia completo e roteiro de demonstração
-  em [`k8s/README.md`](k8s/README.md).
-
-## Ambientes planejados
-
-- `dev` — uma instância mínima de cada serviço, sem auto scaling, para
-  testes da squad.
-- `staging` — espelha produção em escala reduzida, usado antes de cada
-  entrega.
-- `prod` — não provisionado nesta etapa (fora do escopo do TDE).
+Credenciais e certificados são gerados localmente e ignorados pelo Git. Não há infraestrutura AWS implantada nem custo de nuvem. `terraform/` preserva apenas o diretório reservado da proposta inicial e não participa da entrega.

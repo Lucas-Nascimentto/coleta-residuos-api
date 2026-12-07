@@ -1,14 +1,7 @@
-# Notificações Service
+# notificacoes-service
 
-**Responsabilidade:** consumir eventos do Message Broker e notificar o
-cidadão (e-mail/SMS) sobre mudanças no status da ocorrência aberta.
+Consome RabbitMQ com prefetch 10, confirma apenas após processamento ou cópia confirmada para retry/DLQ. Ledger de entrega simulada em banco `notificacoes`, pool de 5 conexões e chave única por evento para deduplicação entre reinícios/réplicas. Retry de 2/8/32 s; depois DLQ. Contato `falha@...` força falha de provedor. Não envia e-mail/SMS real.
 
-**Não possui banco de dados próprio** — é um consumidor stateless da fila.
+Todos os serviços publicam `/health` e `/metrics`; Ocorrências e Notificações também usam `/ready` para dependências. Logs JSON vão ao stdout e opcionalmente ao Loki com Correlation ID.
 
-**Resiliência:** retries com backoff exponencial; mensagens que falham após
-N tentativas vão para a Dead Letter Queue para investigação manual.
-
-**Status:** implementado (Etapa 3). `src/consumidor.js` consome a fila `notificacoes`; falhas vão para filas de
-retry com atraso crescente (2 s, 8 s, 30 s) e, esgotadas as tentativas, para `notificacoes.dlq`. Deduplica por
-`id_evento` (entrega "pelo menos uma vez"). O envio de e-mail é **simulado** (log); ponto de troca: `enviarNotificacao()`.
-Contato `falha@...` força falha, para demonstrar retry e DLQ.
+Execute pelo [README principal](../../README.md). Build pela raiz: `docker build -f services/Dockerfile --build-arg SERVICE=notificacoes-service -t coleta/notificacoes-service:dev .`. Contratos em [docs/openapi.yaml](../../docs/openapi.yaml) e [evento-status.schema.json](../../docs/evento-status.schema.json).

@@ -1,19 +1,109 @@
-# Ponto único de entrada (papel do API Gateway nesta etapa) + DNS de borda: api.coletafeira.local
-# Requer o ingress-nginx e a linha "127.0.0.1 api.coletafeira.local" no arquivo hosts (ver README desta pasta).
-apiVersion: networking.k8s.io/v1
-kind: Ingress
+apiVersion: v1
+kind: ConfigMap
 metadata:
-  name: coleta-api
+  name: edge-config
   namespace: coleta
-  annotations:
-    nginx.ingress.kubernetes.io/limit-rps: "20"          # rate limiting por IP (protege contra spam de ocorrências)
-    nginx.ingress.kubernetes.io/proxy-body-size: "16k"
+  labels:
+    app: edge-config
+data:
+  nginx.conf: "events {}\nhttp {\n  limit_req_zone $binary_remote_addr zone=login:10m\
+    \ rate=10r/m;\n  upstream gateway { zone gateway 64k; server api-gateway:80; }\n\
+    \  server {\n    listen 80;\n    server_name localhost api.coletafeira.local docs.coletafeira.local;\n\
+    \    return 308 https://$host:8443$request_uri;\n  }\n  server {\n    listen 443\
+    \ ssl;\n    server_name localhost api.coletafeira.local docs.coletafeira.local;\n\
+    \    ssl_certificate /certs/cert.pem;\n    ssl_certificate_key /certs/key.pem;\n\
+    \    ssl_protocols TLSv1.2 TLSv1.3;\n    error_page 497 =308 https://$host:8443$request_uri;\n    client_max_body_size 10k;\n    proxy_intercept_errors\
+    \ on;\n    error_page 502 503 504 = @indisponivel;\n    error_page 429 = @limite;\n\
+    \    location @indisponivel {\n      default_type application/json;\n      return\
+    \ 503 '{\"erro\":\"SERVICO_INDISPONIVEL\",\"mensagem\":\"Servico temporariamente\
+    \ indisponivel. Tente novamente.\"}';\n    }\n    location @limite {\n      default_type\
+    \ application/json;\n      return 429 '{\"erro\":\"LIMITE_EXCEDIDO\",\"mensagem\"\
+    :\"Aguarde um minuto antes de tentar novamente.\"}';\n    }\n    location /auth/login\
+    \ {\n      limit_req zone=login burst=15 nodelay;\n      limit_req_status 429;\n\
+    \      proxy_pass http://gateway;\n      proxy_set_header Host $host;\n      proxy_set_header\
+    \ X-Correlation-ID $http_x_correlation_id;\n    }\n    location / {\n      proxy_pass\
+    \ http://gateway;\n      proxy_set_header Host $host;\n      proxy_set_header\
+    \ X-Correlation-ID $http_x_correlation_id;\n      proxy_connect_timeout 2s;\n\
+    \      proxy_read_timeout 12s;\n    }\n  }\n}\n"
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: edge
+  namespace: coleta
+  labels:
+    app: edge
 spec:
-  ingressClassName: nginx
-  rules:
-    - host: api.coletafeira.local
-      http:
-        paths:
-          - {path: /bairros, pathType: Prefix, backend: {service: {name: coleta-service, port: {number: 80}}}}
-          - {path: /ecopontos, pathType: Prefix, backend: {service: {name: ecopontos-service, port: {number: 80}}}}
-          - {path: /ocorrencias, pathType: Prefix, backend: {service: {name: ocorrencias-service, port: {number: 80}}}}
+  replicas: 1
+  selector:
+    matchLabels:
+      app: edge
+  strategy:
+    rollingUpdate:
+      maxUnavailable: 0
+      maxSurge: 1
+  template:
+    metadata:
+      labels:
+        app: edge
+    spec:
+      terminationGracePeriodSeconds: 20
+      containers:
+      - name: edge
+        image: nginx:1.28-alpine
+        ports:
+        - containerPort: 443
+        - containerPort: 80
+        resources:
+          requests:
+            cpu: 50m
+            memory: 64Mi
+          limits:
+            cpu: 500m
+            memory: 256Mi
+        volumeMounts:
+        - name: config
+          mountPath: /etc/nginx/nginx.conf
+          subPath: nginx.conf
+        - name: tls
+          mountPath: /certs
+          readOnly: true
+        readinessProbe:
+          httpGet:
+            path: /health
+            port: 443
+            scheme: HTTPS
+          initialDelaySeconds: 5
+      volumes:
+      - name: config
+        configMap:
+          name: edge-config
+      - name: tls
+        secret:
+          secretName: coleta-tls
+          items:
+          - key: tls.crt
+            path: cert.pem
+          - key: tls.key
+            path: key.pem
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: edge
+  namespace: coleta
+  labels:
+    app: edge
+spec:
+  selector:
+    app: edge
+  ports:
+  - name: http
+    port: 80
+    targetPort: 80
+    nodePort: 30080
+  - name: https
+    port: 443
+    targetPort: 443
+    nodePort: 30443
+  type: NodePort

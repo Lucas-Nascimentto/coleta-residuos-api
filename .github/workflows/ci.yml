@@ -1,52 +1,56 @@
 name: CI
-
 on:
   push:
-    branches: [master]
+    branches: [master, main]
   pull_request:
-
 jobs:
-  testes:
-    name: Testes e verificação de sintaxe
+  qualidade:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
-        with:
-          node-version: 22
-      - name: Coleta Service - testes unitários
-        working-directory: services/coleta-service
-        run: |
-          npm ci
-          npm test
-      - name: Demais serviços - instalação e verificação de sintaxe
-        run: |
-          for s in ecopontos-service ocorrencias-service notificacoes-service; do
-            (cd services/$s && npm ci && for f in src/*.js; do node --check "$f"; done)
-          done
-
-  docker:
-    name: Build da imagem (${{ matrix.servico }})
-    runs-on: ubuntu-latest
-    strategy:
-      fail-fast: false
-      matrix:
-        servico: [coleta-service, ecopontos-service, ocorrencias-service, notificacoes-service]
-    steps:
-      - uses: actions/checkout@v4
-      - run: docker build -t coleta/${{ matrix.servico }}:ci services/${{ matrix.servico }}
-
-  manifests:
-    name: Validação dos manifests do Kubernetes
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - name: Validar YAML dos manifests e do compose
+        with: {node-version: 22, cache: npm}
+      - run: npm ci
+      - run: npm run lint
+      - run: npm test
+      - name: Validar YAML e referencias OpenAPI
         run: |
           pip install pyyaml -q
           python - <<'PY'
-          import glob, yaml
-          for f in sorted(glob.glob('infra/k8s/[0-9]*.yaml')) + ['infra/docker-compose/docker-compose.yml']:
-              list(yaml.safe_load_all(open(f)))
+          import pathlib, yaml
+          for f in [*pathlib.Path('infra').rglob('*.yaml'), *pathlib.Path('infra').rglob('*.yml'), pathlib.Path('compose.yaml'), pathlib.Path('docs/openapi.yaml')]:
+              list(yaml.safe_load_all(f.read_text()))
               print('ok', f)
           PY
+  imagens:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        servico: [coleta-service, ecopontos-service, ocorrencias-service, notificacoes-service, auth-service, api-gateway]
+    steps:
+      - uses: actions/checkout@v4
+      - run: docker build -f services/Dockerfile --build-arg SERVICE=${{ matrix.servico }} -t coleta/${{ matrix.servico }}:ci .
+  integracao:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: {node-version: 22}
+      - name: Preparar credenciais e certificado efemeros
+        run: |
+          mkdir -p .local
+          python - <<'PY'
+          import pathlib, secrets
+          nomes = ['JWT_SECRET','SERVICE_TOKEN_SECRET','CIDADAO_PASSWORD','OPERADOR_PASSWORD','GESTOR_PASSWORD','RABBITMQ_PASSWORD','MONGO_ROOT_PASSWORD','MONGO_OCORRENCIAS_PASSWORD','MONGO_NOTIFICACOES_PASSWORD','GRAFANA_PASSWORD']
+          pathlib.Path('.env').write_text(''.join(f'{n}={secrets.token_hex(32)}\n' for n in nomes))
+          PY
+          openssl req -x509 -nodes -newkey rsa:2048 -days 1 -keyout .local/key.pem -out .local/cert.pem -subj '/CN=localhost' -addext 'subjectAltName=DNS:localhost,IP:127.0.0.1'
+      - run: docker compose up -d --build --wait --wait-timeout 240
+      - run: node scripts/smoke-test.js
+      - run: node scripts/carga.js
+      - name: Logs em caso de falha
+        if: failure()
+        run: docker compose logs --tail 50
+      - name: Encerrar ambiente
+        if: always()
+        run: docker compose down

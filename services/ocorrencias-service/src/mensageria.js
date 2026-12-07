@@ -1,64 +1,42 @@
-// Adaptador de mensageria (RabbitMQ). Interface pública: iniciar(), publicar(dados), pronta(), fechar().
-// Para migrar para SNS/SQS na AWS, basta reimplementar estas funções: o resto do serviço não muda.
 const amqp = require('amqplib');
-const crypto = require('node:crypto');
-
-const URL = process.env.RABBITMQ_URL || 'amqp://guest:guest@localhost:5672';
-const EXCHANGE = 'ocorrencias';
-const ROUTING_KEY = 'ocorrencia.status.alterado';
+const { EXCHANGE, declarar } = require('../../shared/topologia');
+const { log } = require('../../shared/telemetria');
+let conexao, canal, parado = false;
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-
-let conexao = null;
-let canal = null;
-let parado = false;
-
-/** Mantém a conexão viva em segundo plano: reconecta sozinho se o broker cair e voltar. */
 function iniciar() {
   (async () => {
     while (!parado) {
+      let atual;
       try {
-        conexao = await amqp.connect(URL);
-        conexao.on('error', (e) => console.error('[mensageria] erro na conexão:', e.message));
-        const fechou = new Promise((resolve) => conexao.on('close', resolve));
-        canal = await conexao.createConfirmChannel(); // confirm channel: sabemos se o broker aceitou
-        canal.on('error', (e) => console.error('[mensageria] erro no canal:', e.message));
-        await canal.assertExchange(EXCHANGE, 'topic', { durable: true });
-        console.log('[mensageria] conectado ao RabbitMQ');
+        atual = await amqp.connect(process.env.RABBITMQ_URL, { timeout: 3000 });
+        conexao = atual;
+        atual.on('error', (e) => log('error', 'broker_erro', { erro: e.message }));
+        const fechou = new Promise((r) => atual.once('close', r));
+        const novo = await atual.createConfirmChannel();
+        novo.on('error', (e) => log('error', 'canal_erro', { erro: e.message }));
+        novo.once('close', () => { if (canal === novo) canal = null; atual.close().catch(() => {}); });
+        await declarar(novo);
+        canal = novo;
+        log('info', 'broker_conectado');
         await fechou;
-        console.warn('[mensageria] conexão perdida, reconectando...');
-      } catch (e) {
-        console.warn(`[mensageria] RabbitMQ indisponível: ${e.message}`);
-      }
+      } catch (e) { log('warn', 'broker_reconectando', { erro: e.message }); }
       canal = null;
+      await atual?.close().catch(() => {});
       if (!parado) await sleep(2000);
     }
   })();
 }
-
-const pronta = () => canal !== null;
-
-/** Publica evento versionado (contrato JSON v1). Resolve quando o broker CONFIRMA o recebimento. */
-function publicar({ protocolo, status_anterior, status_novo, id_bairro, contato }) {
-  if (!canal) return Promise.reject(new Error('broker indisponível'));
-  const evento = {
-    evento: ROUTING_KEY,
-    versao: 1,
-    id_evento: crypto.randomUUID(),
-    ocorrido_em: new Date().toISOString(),
-    dados: { protocolo, status_anterior, status_novo, id_bairro, contato: contato || null }
-  };
+const pronta = () => Boolean(canal);
+function publicar(evento) {
+  if (!canal) return Promise.reject(new Error('broker indisponivel'));
   return new Promise((resolve, reject) => {
+    const timer = setTimeout(() => reject(new Error('timeout na confirmacao do broker')), 3000);
     try {
-      canal.publish(EXCHANGE, ROUTING_KEY, Buffer.from(JSON.stringify(evento)),
-        { persistent: true, contentType: 'application/json', messageId: evento.id_evento },
-        (err) => (err ? reject(err) : resolve(evento)));
-    } catch (e) { reject(e); }
+      canal.publish(EXCHANGE, evento.evento, Buffer.from(JSON.stringify(evento)), {
+        persistent: true, contentType: 'application/json', messageId: evento.id_evento, correlationId: evento.correlation_id
+      }, (err) => { clearTimeout(timer); err ? reject(err) : resolve(); });
+    } catch (e) { clearTimeout(timer); reject(e); }
   });
 }
-
-async function fechar() {
-  parado = true;
-  try { await canal?.close(); await conexao?.close(); } catch { /* ignora */ }
-}
-
-module.exports = { iniciar, publicar, pronta, fechar, ROUTING_KEY };
+async function fechar() { parado = true; canal = null; try { await conexao?.close(); } catch {} }
+module.exports = { iniciar, publicar, pronta, fechar };

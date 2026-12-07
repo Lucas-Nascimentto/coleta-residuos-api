@@ -1,0 +1,18 @@
+groups:
+  - name: coleta
+    rules:
+      - alert: ServicoIndisponivel
+        expr: up{job="servicos"} == 0
+        for: 15s
+        labels: {severity: critical}
+        annotations: {summary: 'Instância {{ $labels.instance }} não responde há 15 segundos'}
+      - alert: ErrosNaAPI
+        expr: sum(rate(http_requests_total{status=~"5.."}[1m])) > 0.1
+        for: 15s
+        labels: {severity: warning}
+        annotations: {summary: 'A API apresenta respostas 5xx'}
+      - alert: ConsumidorAusente
+        expr: absent(up{job="servicos",servico="notificacoes-service"})
+        for: 15s
+        labels: {severity: warning}
+        annotations: {summary: 'Nenhuma instância do consumidor foi descoberta'}

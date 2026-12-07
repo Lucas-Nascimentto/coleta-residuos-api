@@ -1,0 +1,93 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: auth-service
+  namespace: coleta
+  labels:
+    app: auth-service
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: auth-service
+  strategy:
+    rollingUpdate:
+      maxUnavailable: 0
+      maxSurge: 1
+  template:
+    metadata:
+      labels:
+        app: auth-service
+      annotations:
+        prometheus.io/scrape: 'true'
+    spec:
+      terminationGracePeriodSeconds: 20
+      containers:
+      - name: auth-service
+        image: coleta/auth-service:dev
+        ports:
+        - containerPort: 3000
+        resources:
+          requests:
+            cpu: 50m
+            memory: 64Mi
+          limits:
+            cpu: 500m
+            memory: 256Mi
+        env:
+        - name: PORT
+          value: '3000'
+        - name: LOKI_URL
+          value: http://loki:3100
+        - name: SERVICE_TOKEN_SECRET
+          valueFrom:
+            secretKeyRef:
+              name: coleta-segredos
+              key: SERVICE_TOKEN_SECRET
+        - name: JWT_SECRET
+          valueFrom:
+            secretKeyRef:
+              name: coleta-segredos
+              key: JWT_SECRET
+        - name: CIDADAO_PASSWORD
+          valueFrom:
+            secretKeyRef:
+              name: coleta-segredos
+              key: CIDADAO_PASSWORD
+        - name: OPERADOR_PASSWORD
+          valueFrom:
+            secretKeyRef:
+              name: coleta-segredos
+              key: OPERADOR_PASSWORD
+        - name: GESTOR_PASSWORD
+          valueFrom:
+            secretKeyRef:
+              name: coleta-segredos
+              key: GESTOR_PASSWORD
+        imagePullPolicy: Never
+        livenessProbe:
+          httpGet:
+            path: /health
+            port: 3000
+          initialDelaySeconds: 10
+          periodSeconds: 10
+        readinessProbe:
+          httpGet:
+            path: /health
+            port: 3000
+          initialDelaySeconds: 3
+          periodSeconds: 5
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: auth-service
+  namespace: coleta
+  labels:
+    app: auth-service
+spec:
+  selector:
+    app: auth-service
+  ports:
+  - port: 80
+    targetPort: 3000

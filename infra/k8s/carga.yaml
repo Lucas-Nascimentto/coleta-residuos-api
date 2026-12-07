@@ -1,0 +1,30 @@
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: carga
+  namespace: coleta
+spec:
+  ttlSecondsAfterFinished: 120
+  activeDeadlineSeconds: 180
+  template:
+    spec:
+      restartPolicy: Never
+      containers:
+        - name: carga
+          image: node:22-alpine
+          resources:
+            requests: {cpu: 100m, memory: 64Mi}
+            limits: {cpu: '2', memory: 256Mi}
+          command: [node, -e]
+          args:
+            - |
+              const fim = Date.now() + 120000;
+              let total = 0, erros = 0;
+              Promise.all(Array.from({length: 30}, async () => {
+                while (Date.now() < fim) {
+                  try {
+                    const r = await fetch('http://api-gateway/bairros/BR001/coleta', {signal: AbortSignal.timeout(5000)});
+                    await r.arrayBuffer(); r.ok ? total++ : erros++;
+                  } catch { erros++; }
+                }
+              })).then(() => console.log(JSON.stringify({total, erros})));

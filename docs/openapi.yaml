@@ -1,0 +1,900 @@
+openapi: 3.0.3
+info:
+  title: API Pública de Coleta de Resíduos Urbanos
+  description: Protótipo distribuído. REST síncrono, RabbitMQ assíncrono, HTTPS, JWT
+    e GPS simulado. Dados fictícios de Feira de Santana.
+  version: 2.0.0
+  contact:
+    name: Squad Sistemas Distribuídos 2026.2 - UNIFAN
+servers:
+- url: /
+  description: Mesmo endereço HTTPS do gateway
+tags:
+- name: Bairros
+  description: Consulta de bairros e cronogramas de coleta
+- name: Ecopontos
+  description: Pontos de entrega voluntária de recicláveis
+- name: Ocorrências
+  description: Registro e acompanhamento de reclamações do cidadão
+paths:
+  /bairros:
+    get:
+      tags:
+      - Bairros
+      summary: Lista todos os bairros atendidos pelo serviço de coleta
+      parameters:
+      - name: zona
+        in: query
+        required: false
+        description: Filtra os bairros por zona da cidade
+        schema:
+          type: string
+          enum:
+          - Central
+          - Norte
+          - Sul
+          - Leste
+          - Oeste
+      - name: X-Correlation-ID
+        in: header
+        description: Opcional; UUID é gerado se ausente. Retornado em todas as respostas
+          e propagado em REST/eventos.
+        schema:
+          type: string
+          maxLength: 80
+          pattern: ^[a-zA-Z0-9_-]+$
+      responses:
+        '200':
+          description: Lista de bairros retornada com sucesso
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  total:
+                    type: integer
+                    example: 6
+                  bairros:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/Bairro'
+        '503':
+          description: Dependência temporariamente indisponível
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Erro'
+  /bairros/{id_bairro}:
+    get:
+      tags:
+      - Bairros
+      summary: Retorna os dados cadastrais de um bairro específico
+      parameters:
+      - $ref: '#/components/parameters/IdBairro'
+      - name: X-Correlation-ID
+        in: header
+        description: Opcional; UUID é gerado se ausente. Retornado em todas as respostas
+          e propagado em REST/eventos.
+        schema:
+          type: string
+          maxLength: 80
+          pattern: ^[a-zA-Z0-9_-]+$
+      responses:
+        '200':
+          description: Bairro encontrado
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Bairro'
+        '404':
+          $ref: '#/components/responses/NaoEncontrado'
+        '503':
+          description: Dependência temporariamente indisponível
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Erro'
+  /bairros/{id_bairro}/coleta:
+    get:
+      tags:
+      - Bairros
+      summary: Retorna o cronograma e a próxima coleta prevista para o bairro
+      description: 'Recurso principal da API. Calcula, a partir da data atual do servidor,
+        qual será a próxima coleta domiciliar e a próxima coleta seletiva.
+
+        '
+      parameters:
+      - $ref: '#/components/parameters/IdBairro'
+      - name: X-Correlation-ID
+        in: header
+        description: Opcional; UUID é gerado se ausente. Retornado em todas as respostas
+          e propagado em REST/eventos.
+        schema:
+          type: string
+          maxLength: 80
+          pattern: ^[a-zA-Z0-9_-]+$
+      responses:
+        '200':
+          description: Cronograma calculado com sucesso
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CronogramaColeta'
+        '404':
+          $ref: '#/components/responses/NaoEncontrado'
+        '503':
+          description: Dependência temporariamente indisponível
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Erro'
+  /bairros/{id_bairro}/status:
+    get:
+      tags:
+      - Bairros
+      summary: Retorna o status da coleta do dia corrente no bairro
+      parameters:
+      - $ref: '#/components/parameters/IdBairro'
+      - name: X-Correlation-ID
+        in: header
+        description: Opcional; UUID é gerado se ausente. Retornado em todas as respostas
+          e propagado em REST/eventos.
+        schema:
+          type: string
+          maxLength: 80
+          pattern: ^[a-zA-Z0-9_-]+$
+      responses:
+        '200':
+          description: Status retornado com sucesso
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StatusColeta'
+        '404':
+          $ref: '#/components/responses/NaoEncontrado'
+        '503':
+          description: Dependência temporariamente indisponível
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Erro'
+  /ecopontos:
+    get:
+      tags:
+      - Ecopontos
+      summary: Lista os pontos de entrega voluntária de recicláveis
+      parameters:
+      - name: material
+        in: query
+        required: false
+        description: Filtra ecopontos que recebem determinado material
+        schema:
+          type: string
+          enum:
+          - vidro
+          - papel
+          - plastico
+          - metal
+          - eletronico
+          - oleo
+          - entulho
+      - name: lat
+        in: query
+        description: Latitude e longitude devem ser informadas juntas. Ordena por
+          distância (Haversine).
+        schema:
+          type: number
+          minimum: -90
+          maximum: 90
+      - name: lon
+        in: query
+        description: Latitude e longitude devem ser informadas juntas. Ordena por
+          distância (Haversine).
+        schema:
+          type: number
+          minimum: -180
+          maximum: 180
+      - name: X-Correlation-ID
+        in: header
+        description: Opcional; UUID é gerado se ausente. Retornado em todas as respostas
+          e propagado em REST/eventos.
+        schema:
+          type: string
+          maxLength: 80
+          pattern: ^[a-zA-Z0-9_-]+$
+      responses:
+        '200':
+          description: Lista de ecopontos retornada com sucesso
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  total:
+                    type: integer
+                  ecopontos:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/Ecoponto'
+        '503':
+          description: Dependência temporariamente indisponível
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Erro'
+  /ocorrencias:
+    get:
+      tags: [Ocorrências]
+      summary: Lista as 50 ocorrências mais recentes (operador ou gestor)
+      security: [{BearerAuth: []}]
+      parameters:
+        - name: status
+          in: query
+          schema: {type: string, enum: [ABERTA, EM_ANALISE, RESOLVIDA]}
+      responses:
+        '200':
+          description: Lista filtrada, sem dados pessoais ou outbox
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  total: {type: integer}
+                  limite: {type: integer, example: 50}
+                  ocorrencias:
+                    type: array
+                    items: {$ref: '#/components/schemas/Ocorrencia'}
+        '400': {description: Filtro de status inválido}
+        '401': {description: Token ausente ou expirado}
+        '403': {description: Perfil sem permissão}
+        '503': {description: Serviço indisponível}
+    post:
+      tags:
+      - Ocorrências
+      summary: Registra uma ocorrência sobre o serviço de coleta
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/OcorrenciaRequest'
+      responses:
+        '201':
+          description: Ocorrência registrada e protocolo gerado
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Ocorrencia'
+        '400':
+          $ref: '#/components/responses/RequisicaoInvalida'
+        '503':
+          description: Dependência temporariamente indisponível
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Erro'
+      parameters:
+      - name: X-Correlation-ID
+        in: header
+        description: Opcional; UUID é gerado se ausente. Retornado em todas as respostas
+          e propagado em REST/eventos.
+        schema:
+          type: string
+          maxLength: 80
+          pattern: ^[a-zA-Z0-9_-]+$
+  /ocorrencias/minhas:
+    get:
+      tags: [Ocorrências]
+      summary: Lista os chamados registrados pela conta do cidadão autenticado
+      security: [{BearerAuth: []}]
+      responses:
+        '200':
+          description: Até 50 chamados mais recentes da própria conta, sem dados pessoais internos
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  total: {type: integer}
+                  limite: {type: integer}
+                  ocorrencias:
+                    type: array
+                    items: {$ref: '#/components/schemas/Ocorrencia'}
+        '401': {description: Token ausente ou expirado}
+        '403': {description: Perfil diferente de cidadão}
+  /eventos:
+    get:
+      tags: [Ocorrências]
+      summary: Atualizações em tempo real via Server-Sent Events
+      description: >
+        Conexão autenticada por Bearer JWT. Operador e gestor recebem avisos dos chamados;
+        cidadão recebe avisos da própria conta e, opcionalmente, do protocolo consultado
+        publicamente. Os avisos contêm apenas protocolo, status e tipo do evento.
+        O navegador consulta a API para obter o estado atualizado. Reconexão exige nova
+        sincronização; não há replay persistente neste canal de interface.
+      security: [{BearerAuth: []}]
+      parameters:
+        - name: protocolo
+          in: query
+          schema: {type: string, pattern: '^OC-\d{4}-\d{4,}$'}
+      responses:
+        '200':
+          description: Fluxo SSE com avisos de conexão, sincronização e atualização; heartbeat a cada 5 s
+          content:
+            text/event-stream:
+              schema: {type: string}
+        '400': {description: Protocolo inválido}
+        '401': {description: Token ausente ou expirado}
+        '403': {description: Perfil não autorizado}
+        '503': {description: Limite de conexões atingido}
+  /ocorrencias/resumo:
+    get:
+      tags: [Ocorrências]
+      summary: Indicadores consolidados (somente gestor)
+      security: [{BearerAuth: []}]
+      responses:
+        '200':
+          description: Contagem de todas as ocorrências por situação
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [total, ABERTA, EM_ANALISE, RESOLVIDA]
+                properties:
+                  total: {type: integer}
+                  ABERTA: {type: integer}
+                  EM_ANALISE: {type: integer}
+                  RESOLVIDA: {type: integer}
+        '401': {description: Token ausente ou expirado}
+        '403': {description: Exige perfil de gestor}
+        '503': {description: Serviço indisponível}
+  /ocorrencias/{protocolo}:
+    get:
+      tags:
+      - Ocorrências
+      summary: Consulta uma ocorrência pelo número de protocolo
+      parameters:
+      - name: protocolo
+        in: path
+        required: true
+        schema:
+          type: string
+        example: OC-2026-0001
+      - name: X-Correlation-ID
+        in: header
+        description: Opcional; UUID é gerado se ausente. Retornado em todas as respostas
+          e propagado em REST/eventos.
+        schema:
+          type: string
+          maxLength: 80
+          pattern: ^[a-zA-Z0-9_-]+$
+      responses:
+        '200':
+          description: Ocorrência encontrada
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Ocorrencia'
+        '404':
+          $ref: '#/components/responses/NaoEncontrado'
+        '503':
+          description: Dependência temporariamente indisponível
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Erro'
+  /auth/login:
+    post:
+      tags:
+      - Identidade
+      summary: Obtém JWT de 15 minutos para conta local
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+              - usuario
+              - senha
+              properties:
+                usuario:
+                  type: string
+                  enum:
+                  - cidadao
+                  - operador
+                  - gestor
+                senha:
+                  type: string
+                  format: password
+      responses:
+        '200':
+          description: JWT emitido
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - token
+                - tipo
+                - expira_em
+                - papel
+                properties:
+                  token:
+                    type: string
+                  tipo:
+                    type: string
+                  expira_em:
+                    type: integer
+                  papel:
+                    type: string
+        '400':
+          description: Corpo inválido
+        '401':
+          description: Credenciais inválidas
+        '429':
+          description: Limite de login excedido
+        '503':
+          description: Dependência temporariamente indisponível
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Erro'
+      parameters:
+      - name: X-Correlation-ID
+        in: header
+        description: Opcional; UUID é gerado se ausente. Retornado em todas as respostas
+          e propagado em REST/eventos.
+        schema:
+          type: string
+          maxLength: 80
+          pattern: ^[a-zA-Z0-9_-]+$
+  /ocorrencias/{protocolo}/status:
+    patch:
+      tags:
+      - Ocorrências
+      summary: Avança ABERTA → EM_ANALISE → RESOLVIDA (operador ou gestor)
+      security:
+      - BearerAuth: []
+      parameters:
+      - name: protocolo
+        in: path
+        required: true
+        schema:
+          type: string
+      - name: X-Correlation-ID
+        in: header
+        description: Opcional; UUID é gerado se ausente. Retornado em todas as respostas
+          e propagado em REST/eventos.
+        schema:
+          type: string
+          maxLength: 80
+          pattern: ^[a-zA-Z0-9_-]+$
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+              - status
+              properties:
+                status:
+                  type: string
+                  enum:
+                  - EM_ANALISE
+                  - RESOLVIDA
+      responses:
+        '200':
+          description: Status atualizado atomicamente e evento gravado na outbox
+          content:
+            application/json:
+              schema:
+                allOf:
+                - $ref: '#/components/schemas/Ocorrencia'
+                - type: object
+                  properties:
+                    notificacao:
+                      type: string
+                      enum:
+                      - pendente
+                      - enviada_para_fila
+        '401':
+          description: JWT ausente, inválido ou expirado
+        '403':
+          description: Papel sem permissão
+        '404':
+          description: Protocolo inexistente
+        '409':
+          description: Transição inválida ou conflito concorrente
+        '503':
+          description: Dependência temporariamente indisponível
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Erro'
+  /veiculos:
+    get:
+      tags:
+      - Rastreamento
+      summary: Posições simuladas de GPS (calculadas pelo relógio)
+      responses:
+        '200':
+          description: Veículos em rota
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  simulado:
+                    type: boolean
+                  atualizado_em:
+                    type: string
+                    format: date-time
+                  veiculos:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/Veiculo'
+        '503':
+          description: Dependência temporariamente indisponível
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Erro'
+      parameters:
+      - name: X-Correlation-ID
+        in: header
+        description: Opcional; UUID é gerado se ausente. Retornado em todas as respostas
+          e propagado em REST/eventos.
+        schema:
+          type: string
+          maxLength: 80
+          pattern: ^[a-zA-Z0-9_-]+$
+  /veiculos/{id}/rota:
+    get:
+      tags:
+      - Rastreamento
+      summary: Traçado e posição atual de um veículo simulado
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+        example: CAM01
+      - name: X-Correlation-ID
+        in: header
+        description: Opcional; UUID é gerado se ausente. Retornado em todas as respostas
+          e propagado em REST/eventos.
+        schema:
+          type: string
+          maxLength: 80
+          pattern: ^[a-zA-Z0-9_-]+$
+      responses:
+        '200':
+          description: Rota simulada
+          content:
+            application/json:
+              schema:
+                allOf:
+                - $ref: '#/components/schemas/Veiculo'
+                - type: object
+                  properties:
+                    simulado:
+                      type: boolean
+                    rota:
+                      type: array
+                      items:
+                        type: object
+                        properties:
+                          latitude:
+                            type: number
+                          longitude:
+                            type: number
+        '404':
+          description: Veículo inexistente
+        '503':
+          description: Dependência temporariamente indisponível
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Erro'
+  /diagnostico:
+    get:
+      tags:
+      - Diagnóstico
+      summary: Resolução DNS e latência das dependências
+      responses:
+        '200':
+          description: Estado das conexões
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  correlation_id:
+                    type: string
+                  servicos:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        nome:
+                          type: string
+                        destino:
+                          type: string
+                        enderecos:
+                          type: array
+                          items:
+                            type: string
+                        status:
+                          oneOf:
+                          - type: integer
+                          - type: string
+                        latencia_ms:
+                          type: integer
+        '503':
+          description: Dependência temporariamente indisponível
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Erro'
+      parameters:
+      - name: X-Correlation-ID
+        in: header
+        description: Opcional; UUID é gerado se ausente. Retornado em todas as respostas
+          e propagado em REST/eventos.
+        schema:
+          type: string
+          maxLength: 80
+          pattern: ^[a-zA-Z0-9_-]+$
+  /health:
+    get:
+      tags:
+      - Diagnóstico
+      summary: Liveness do gateway
+      responses:
+        '200':
+          description: Processo vivo
+        '503':
+          description: Dependência temporariamente indisponível
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Erro'
+      parameters:
+      - name: X-Correlation-ID
+        in: header
+        description: Opcional; UUID é gerado se ausente. Retornado em todas as respostas
+          e propagado em REST/eventos.
+        schema:
+          type: string
+          maxLength: 80
+          pattern: ^[a-zA-Z0-9_-]+$
+components:
+  parameters:
+    IdBairro:
+      name: id_bairro
+      in: path
+      required: true
+      description: Identificador único do bairro
+      schema:
+        type: string
+      example: BR001
+  responses:
+    NaoEncontrado:
+      description: Recurso não encontrado
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Erro'
+    RequisicaoInvalida:
+      description: Dados enviados são inválidos ou incompletos
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Erro'
+  schemas:
+    Bairro:
+      type: object
+      properties:
+        id_bairro:
+          type: string
+          example: BR001
+        nome:
+          type: string
+          example: Centro
+        zona:
+          type: string
+          example: Central
+        populacao_estimada:
+          type: integer
+          example: 18400
+        empresa_responsavel:
+          type: string
+          example: Sustentare Saneamento
+    CronogramaColeta:
+      type: object
+      properties:
+        id_bairro:
+          type: string
+        bairro:
+          type: string
+        consultado_em:
+          type: string
+          format: date-time
+        coleta_domiciliar:
+          $ref: '#/components/schemas/DetalheColeta'
+        coleta_seletiva:
+          $ref: '#/components/schemas/DetalheColeta'
+        fuso:
+          type: string
+          example: America/Bahia
+    DetalheColeta:
+      type: object
+      properties:
+        dias_semana:
+          type: array
+          items:
+            type: string
+          example:
+          - segunda
+          - quarta
+          - sexta
+        turno:
+          type: string
+          enum:
+          - matutino
+          - vespertino
+          - noturno
+        proxima_coleta:
+          type: string
+          format: date
+          example: '2026-09-21'
+        dias_restantes:
+          type: integer
+          example: 3
+    StatusColeta:
+      type: object
+      properties:
+        id_bairro:
+          type: string
+        bairro:
+          type: string
+        data:
+          type: string
+          format: date
+        ha_coleta_hoje:
+          type: boolean
+        tipo:
+          type: string
+          enum:
+          - domiciliar
+          - seletiva
+          - nenhuma
+        status_operacional:
+          type: string
+          enum:
+          - AGENDADA
+          - EM_ROTA
+          - CONCLUIDA
+          - SEM_COLETA
+        mensagem:
+          type: string
+    Ecoponto:
+      type: object
+      properties:
+        id_ecoponto:
+          type: string
+        nome:
+          type: string
+        endereco:
+          type: string
+        latitude:
+          type: number
+          format: double
+        longitude:
+          type: number
+          format: double
+        materiais_aceitos:
+          type: array
+          items:
+            type: string
+        horario_funcionamento:
+          type: string
+    OcorrenciaRequest:
+      type: object
+      required:
+      - id_bairro
+      - tipo
+      - descricao
+      properties:
+        id_bairro:
+          type: string
+          example: BR003
+        tipo:
+          type: string
+          enum:
+          - coleta_nao_realizada
+          - acumulo_irregular
+          - container_danificado
+          - descarte_entulho
+        descricao:
+          type: string
+          minLength: 1
+          maxLength: 1000
+        solicitante:
+          type: string
+          minLength: 1
+          maxLength: 100
+        contato:
+          type: string
+          format: email
+          maxLength: 254
+    Ocorrencia:
+      type: object
+      properties:
+        protocolo:
+          type: string
+          example: OC-2026-0001
+        id_bairro:
+          type: string
+        bairro:
+          type: string
+        tipo:
+          type: string
+        descricao:
+          type: string
+        status:
+          type: string
+          enum:
+          - ABERTA
+          - EM_ANALISE
+          - RESOLVIDA
+        registrada_em:
+          type: string
+          format: date-time
+    Erro:
+      type: object
+      properties:
+        erro:
+          type: string
+        mensagem:
+          type: string
+      required:
+      - erro
+      - mensagem
+    Veiculo:
+      type: object
+      required:
+      - id_veiculo
+      - id_bairro
+      - latitude
+      - longitude
+      - status
+      properties:
+        id_veiculo:
+          type: string
+        id_bairro:
+          type: string
+        bairro:
+          type: string
+        status:
+          type: string
+          enum:
+          - EM_ROTA
+        latitude:
+          type: number
+        longitude:
+          type: number
+        trecho:
+          type: integer
+        total_trechos:
+          type: integer
+        proximo_ponto_em_segundos:
+          type: integer
+  securitySchemes:
+    BearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT

@@ -1,4 +1,6 @@
 const express = require('express');
+const { instalar, log } = require('../../shared/telemetria');
+const { protegerServico } = require('../../shared/seguranca');
 
 const app = express();
 const PORT = process.env.PORT || 3000;
@@ -23,10 +25,8 @@ function distanciaKm(lat1, lon1, lat2, lon2) { // fórmula de haversine
   return 6371 * 2 * Math.asin(Math.sqrt(a));
 }
 
-app.use((req, _res, next) => {
-  if (req.path !== '/health') console.log(`[${new Date().toISOString()}] ${req.method} ${req.originalUrl}`);
-  next();
-});
+instalar(app);
+app.use(protegerServico);
 
 app.get('/health', (_req, res) => res.json({ status: 'ok', servico: 'ecopontos-service' }));
 
@@ -45,7 +45,7 @@ app.get('/ecopontos', (req, res) => {
 
   if (lat !== undefined || lon !== undefined) {
     const la = Number(lat), lo = Number(lon);
-    if (!Number.isFinite(la) || !Number.isFinite(lo) || Math.abs(la) > 90 || Math.abs(lo) > 180) {
+    if (typeof lat !== 'string' || typeof lon !== 'string' || !lat.trim() || !lon.trim() || !Number.isFinite(la) || !Number.isFinite(lo) || Math.abs(la) > 90 || Math.abs(lo) > 180) {
       return res.status(400).json({ erro: 'REQUISICAO_INVALIDA', mensagem: 'Informe lat e lon numéricos e válidos.' });
     }
     lista = lista
@@ -59,7 +59,7 @@ app.get('/ecopontos', (req, res) => {
 app.use((req, res) => res.status(404).json({ erro: 'ROTA_INEXISTENTE', mensagem: `${req.method} ${req.originalUrl} não existe.` }));
 
 if (require.main === module) {
-  const server = app.listen(PORT, () => console.log(`ecopontos-service ouvindo na porta ${PORT}`));
+  const server = app.listen(PORT, () => log('info', 'servico_iniciado', { porta: PORT }));
   process.on('SIGTERM', () => server.close(() => process.exit(0)));
 }
 module.exports = app;

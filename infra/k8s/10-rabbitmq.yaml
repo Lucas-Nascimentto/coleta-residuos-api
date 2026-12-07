@@ -1,43 +1,89 @@
-# Message broker (equivalente local do SQS/SNS). Painel de administração: kubectl port-forward (ver README).
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: rabbitmq-dados
+  namespace: coleta
+  labels:
+    app: rabbitmq-dados
+spec:
+  accessModes:
+  - ReadWriteOnce
+  resources:
+    requests:
+      storage: 1Gi
+---
 apiVersion: apps/v1
 kind: Deployment
 metadata:
   name: rabbitmq
   namespace: coleta
-  labels: {app: rabbitmq}
+  labels:
+    app: rabbitmq
 spec:
   replicas: 1
   selector:
-    matchLabels: {app: rabbitmq}
+    matchLabels:
+      app: rabbitmq
+  strategy:
+    type: Recreate
   template:
     metadata:
-      labels: {app: rabbitmq}
+      labels:
+        app: rabbitmq
     spec:
+      terminationGracePeriodSeconds: 20
       containers:
-        - name: rabbitmq
-          image: rabbitmq:3.13-management-alpine
-          ports:
-            - {name: amqp, containerPort: 5672}
-            - {name: painel, containerPort: 15672}
-          envFrom:
-            - secretRef: {name: coleta-segredos}   # RABBITMQ_DEFAULT_USER / RABBITMQ_DEFAULT_PASS
-          readinessProbe:
-            exec: {command: ["rabbitmq-diagnostics", "-q", "ping"]}
-            initialDelaySeconds: 15
-            periodSeconds: 10
-            timeoutSeconds: 5
-          resources:
-            requests: {cpu: 100m, memory: 256Mi}
-            limits: {memory: 512Mi}
-          # Dev: sem volume persistente (emptyDir implícito). Mensagens se perdem se o POD do broker for recriado.
+      - name: rabbitmq
+        image: rabbitmq:3.13-management-alpine
+        ports:
+        - containerPort: 5672
+        - containerPort: 15672
+        resources:
+          requests:
+            cpu: 100m
+            memory: 256Mi
+          limits:
+            memory: 768Mi
+        env:
+        - name: RABBITMQ_DEFAULT_USER
+          value: coleta
+        - name: RABBITMQ_DEFAULT_PASS
+          valueFrom:
+            secretKeyRef:
+              name: coleta-segredos
+              key: RABBITMQ_PASSWORD
+        volumeMounts:
+        - name: dados
+          mountPath: /var/lib/rabbitmq
+        readinessProbe:
+          exec:
+            command:
+            - rabbitmq-diagnostics
+            - -q
+            - ping
+          initialDelaySeconds: 15
+          periodSeconds: 5
+          timeoutSeconds: 5
+      volumes:
+      - name: dados
+        persistentVolumeClaim:
+          claimName: rabbitmq-dados
+      hostname: rabbitmq
 ---
 apiVersion: v1
 kind: Service
 metadata:
   name: rabbitmq
   namespace: coleta
+  labels:
+    app: rabbitmq
 spec:
-  selector: {app: rabbitmq}
+  selector:
+    app: rabbitmq
   ports:
-    - {name: amqp, port: 5672, targetPort: 5672}
-    - {name: painel, port: 15672, targetPort: 15672}
+  - name: amqp
+    port: 5672
+    targetPort: 5672
+  - name: painel
+    port: 15672
+    targetPort: 15672

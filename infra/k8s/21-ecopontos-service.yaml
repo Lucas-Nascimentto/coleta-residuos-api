@@ -1,56 +1,73 @@
-# Gerado a partir de um modelo único: os 4 serviços seguem o mesmo padrão (Deployment + Service + probes).
-# Ecopontos Service: leitura pesada, escala por CPU.
 apiVersion: apps/v1
 kind: Deployment
 metadata:
   name: ecopontos-service
   namespace: coleta
-  labels: {app: ecopontos-service}
+  labels:
+    app: ecopontos-service
 spec:
   replicas: 2
   selector:
-    matchLabels: {app: ecopontos-service}
+    matchLabels:
+      app: ecopontos-service
   strategy:
-    rollingUpdate: {maxUnavailable: 0, maxSurge: 1}   # deploy sem derrubar o serviço
+    rollingUpdate:
+      maxUnavailable: 0
+      maxSurge: 1
   template:
     metadata:
-      labels: {app: ecopontos-service}
+      labels:
+        app: ecopontos-service
+      annotations:
+        prometheus.io/scrape: 'true'
     spec:
       terminationGracePeriodSeconds: 20
       containers:
-        - name: ecopontos-service
-          image: coleta/ecopontos-service:dev
-          imagePullPolicy: IfNotPresent      # a imagem é carregada no kind com "kind load docker-image"
-          ports:
-            - containerPort: 3000
-          env:
-            - {name: PORT, value: "3000"}
-            - {name: TZ_NEGOCIO, value: America/Bahia}
-
-          # liveness: o processo travou? Se falhar, o Kubernetes REINICIA o container.
-          livenessProbe:
-            httpGet: {path: /health, port: 3000}
-            initialDelaySeconds: 10
-            periodSeconds: 10
-            failureThreshold: 3
-          # readiness: pode receber tráfego? Se falhar, o pod SAI do Service (sem reiniciar).
-          readinessProbe:
-            httpGet: {path: /health, port: 3000}
-            initialDelaySeconds: 3
-            periodSeconds: 5
-            failureThreshold: 3
-          # requests são obrigatórios para o HPA calcular % de CPU.
-          resources:
-            requests: {cpu: 50m, memory: 64Mi}
-            limits: {cpu: 250m, memory: 192Mi}
+      - name: ecopontos-service
+        image: coleta/ecopontos-service:dev
+        ports:
+        - containerPort: 3000
+        resources:
+          requests:
+            cpu: 50m
+            memory: 64Mi
+          limits:
+            cpu: 500m
+            memory: 256Mi
+        env:
+        - name: PORT
+          value: '3000'
+        - name: LOKI_URL
+          value: http://loki:3100
+        - name: SERVICE_TOKEN_SECRET
+          valueFrom:
+            secretKeyRef:
+              name: coleta-segredos
+              key: SERVICE_TOKEN_SECRET
+        imagePullPolicy: Never
+        livenessProbe:
+          httpGet:
+            path: /health
+            port: 3000
+          initialDelaySeconds: 10
+          periodSeconds: 10
+        readinessProbe:
+          httpGet:
+            path: /health
+            port: 3000
+          initialDelaySeconds: 3
+          periodSeconds: 5
 ---
 apiVersion: v1
 kind: Service
 metadata:
   name: ecopontos-service
   namespace: coleta
+  labels:
+    app: ecopontos-service
 spec:
-  selector: {app: ecopontos-service}
+  selector:
+    app: ecopontos-service
   ports:
-    - port: 80          # DNS interno: http://ecopontos-service (ou ecopontos-service.coleta.svc.cluster.local)
-      targetPort: 3000
+  - port: 80
+    targetPort: 3000

@@ -1,0 +1,53 @@
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const { assinar, verificar } = require('../services/shared/seguranca');
+const { CircuitBreaker } = require('../services/ocorrencias-service/src/circuitBreaker');
+const { RepositorioMemoria } = require('../services/ocorrencias-service/src/repositorio');
+const { eventoValido } = require('../services/shared/topologia');
+const { criarEvento } = require('../services/ocorrencias-service/src/repositorio');
+test('contrato de evento rejeita campos ausentes, extras e transições inválidas', () => {
+  const e = criarEvento({ protocolo: 'OC-2026-0001', id_bairro: 'BR001', contato: null }, 'ABERTA', 'EM_ANALISE', 'trace-contrato');
+  assert.ok(eventoValido(e));
+  const legado = structuredClone(e); delete legado.dados.criada_por;
+  assert.ok(eventoValido(legado), 'eventos anteriores sem proprietário continuam válidos');
+  assert.equal(eventoValido({ ...e, extra: true }), false);
+  assert.equal(eventoValido({ ...e, versao: 2 }), false);
+  assert.equal(eventoValido({ ...e, id_evento: 'qualquer' }), false);
+  const ausente = structuredClone(e); delete ausente.dados.status_novo; delete ausente.dados.status_anterior;
+  assert.equal(eventoValido(ausente), false);
+  assert.equal(eventoValido({ ...e, dados: { ...e.dados, status_novo: 'RESOLVIDA' } }), false);
+});
+test('JWT rejeita adulteração, expiração e audiência diferente', () => {
+  const chave = 'segredo-de-teste-com-mais-de-32-caracteres';
+  const t = assinar({ sub: 'operador', papel: 'operador', aud: 'usuarios' }, chave);
+  assert.equal(verificar(t, chave, 'usuarios').sub, 'operador');
+  assert.equal(verificar(t, chave, 'interno'), null);
+  assert.equal(verificar(t.slice(0, -4) + 'abcd', chave, 'usuarios'), null);
+  assert.equal(verificar(assinar({ aud: 'usuarios' }, chave, -1), chave, 'usuarios'), null);
+});
+test('circuit breaker limita chamadas e permite uma única sondagem de recuperação', async () => {
+  const b = new CircuitBreaker({ limiteFalhas: 2, resetMs: 10 });
+  let chamadas = 0;
+  const falhar = async () => { chamadas++; throw new Error('offline'); };
+  await assert.rejects(b.executar(falhar)); await assert.rejects(b.executar(falhar));
+  assert.equal(b.estado, 'ABERTO');
+  await assert.rejects(b.executar(falhar), { circuitoAberto: true }); assert.equal(chamadas, 2);
+  await new Promise((r) => setTimeout(r, 15));
+  let liberar;
+  const sondagem = b.executar(() => new Promise((r) => { liberar = r; }));
+  await assert.rejects(b.executar(falhar), { circuitoAberto: true });
+  liberar('ok'); await sondagem; assert.equal(b.estado, 'FECHADO');
+});
+test('outbox preserva duas transições durante falha do broker e confirma por ID', async () => {
+  const r = new RepositorioMemoria();
+  await r.inserir({ protocolo: 'OC-2026-0001', id_bairro: 'BR001', contato: null, status: 'ABERTA', eventos_pendentes: [] });
+  const inicial = await r.buscar('OC-2026-0001');
+  await r.atualizarStatus(inicial, 'EM_ANALISE', 'trace-1');
+  assert.equal(await r.atualizarStatus(inicial, 'EM_ANALISE', 'concorrente'), null);
+  await r.atualizarStatus(await r.buscar(inicial.protocolo), 'RESOLVIDA', 'trace-2');
+  const eventos = await r.listarPendentes();
+  assert.equal(eventos.length, 2); assert.ok(eventos.every(eventoValido));
+  await r.marcarPublicado(inicial.protocolo, eventos[0].id_evento);
+  assert.equal((await r.listarPendentes())[0].id_evento, eventos[1].id_evento);
+  assert.equal((await r.buscar(inicial.protocolo)).status, 'RESOLVIDA');
+});

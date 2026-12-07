@@ -1,0 +1,103 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:coleta:ocorrencia-status:v1",
+  "title": "Evento de mudança de status v1",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "id_evento",
+    "evento",
+    "versao",
+    "ocorrido_em",
+    "correlation_id",
+    "dados"
+  ],
+  "properties": {
+    "id_evento": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "evento": {
+      "const": "ocorrencia.status.alterado"
+    },
+    "versao": {
+      "const": 1
+    },
+    "ocorrido_em": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "correlation_id": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 80,
+      "pattern": "^[a-zA-Z0-9_-]+$"
+    },
+    "dados": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "protocolo",
+        "id_bairro",
+        "status_anterior",
+        "status_novo",
+        "contato"
+      ],
+      "properties": {
+        "protocolo": {
+          "type": "string"
+        },
+        "id_bairro": {
+          "type": "string"
+        },
+        "status_anterior": {
+          "enum": [
+            "ABERTA",
+            "EM_ANALISE"
+          ]
+        },
+        "status_novo": {
+          "enum": [
+            "EM_ANALISE",
+            "RESOLVIDA"
+          ]
+        },
+        "contato": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "criada_por": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Identificador da conta que registrou o chamado; opcional para eventos anteriores."
+        }
+      },
+      "oneOf": [
+        {
+          "properties": {
+            "status_anterior": {
+              "const": "ABERTA"
+            },
+            "status_novo": {
+              "const": "EM_ANALISE"
+            }
+          }
+        },
+        {
+          "properties": {
+            "status_anterior": {
+              "const": "EM_ANALISE"
+            },
+            "status_novo": {
+              "const": "RESOLVIDA"
+            }
+          }
+        }
+      ]
+    }
+  }
+}

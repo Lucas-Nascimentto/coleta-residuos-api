@@ -1,17 +1,7 @@
-# Coleta Service
+# coleta-service
 
-**Responsabilidade:** cadastro de bairros e cronograma de coleta domiciliar e
-seletiva; cálculo dinâmico da próxima coleta e do status operacional do dia.
+Catálogo fixo de bairros, cronograma e status no fuso America/Bahia. `/veiculos` e `/veiculos/:id/rota` simulam GPS com base no relógio, sem estado por réplica. `/bairros` também é usado pelo serviço de Ocorrências. Exige token de serviço internamente.
 
-**Dado próprio:** PostgreSQL, com réplica de leitura para absorver picos de
-consulta. Cache Redis na frente das rotas de leitura mais acessadas.
+Todos os serviços publicam `/health` e `/metrics`; Ocorrências e Notificações também usam `/ready` para dependências. Logs JSON vão ao stdout e opcionalmente ao Loki com Correlation ID.
 
-**Contrato:** `GET /bairros`, `GET /bairros/{id}/coleta`, `GET /bairros/{id}/status`.
-
-**Status:** implementado (Etapa 2). Express + cálculo em `src/calculo.js` (funções puras, fuso
-`America/Bahia`, testes em `test/`). Dados ainda in-memory; PostgreSQL e cache Redis ficam para depois.
-Expõe `GET /health` para as probes do Kubernetes.
-
-```bash
-cd services/coleta-service && npm install && npm test && npm start   # porta 3000 (PORT=3001 para mudar)
-```
+Execute pelo [README principal](../../README.md). Build pela raiz: `docker build -f services/Dockerfile --build-arg SERVICE=coleta-service -t coleta/coleta-service:dev .`. Contratos em [docs/openapi.yaml](../../docs/openapi.yaml) e [evento-status.schema.json](../../docs/evento-status.schema.json).

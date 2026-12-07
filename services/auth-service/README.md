@@ -1,11 +1,7 @@
-# Auth Service
+# auth-service
 
-**Responsabilidade:** cadastro de usuários (cidadão, operador, gestor),
-emissão e renovação de JWT (access token + refresh token), integração com o
-Secrets Manager para a chave de assinatura dos tokens.
+Contas locais `cidadao`, `operador` e `gestor`, com senhas fornecidas por Secret/.env e hashes scrypt em memória. `POST /auth/login` emite JWT HS256 de 15 minutos. Não há cadastro nem refresh; isso é suficiente para a bancada de papéis.
 
-**Dado próprio:** PostgreSQL (usuários, papéis, hashes de senha).
+Todos os serviços publicam `/health` e `/metrics`; Ocorrências e Notificações também usam `/ready` para dependências. Logs JSON vão ao stdout e opcionalmente ao Loki com Correlation ID.
 
-**Contrato:** `POST /auth/login`, `POST /auth/refresh`, `POST /auth/registrar`.
-
-**Status:** esqueleto — código em `src/`, implementação prevista para a Etapa 4.
+Execute pelo [README principal](../../README.md). Build pela raiz: `docker build -f services/Dockerfile --build-arg SERVICE=auth-service -t coleta/auth-service:dev .`. Contratos em [docs/openapi.yaml](../../docs/openapi.yaml) e [evento-status.schema.json](../../docs/evento-status.schema.json).

@@ -1,0 +1,363 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: prometheus-config
+  namespace: coleta
+  labels:
+    app: prometheus-config
+data:
+  prometheus.yml: "global:\n  scrape_interval: 5s\n  evaluation_interval: 5s\nrule_files:\n\
+    - /etc/prometheus/alertas.yml\nscrape_configs:\n- job_name: servicos\n  kubernetes_sd_configs:\n\
+    \  - role: pod\n    namespaces:\n      names:\n      - coleta\n  relabel_configs:\n\
+    \  - source_labels:\n    - __meta_kubernetes_pod_annotation_prometheus_io_scrape\n\
+    \    action: keep\n    regex: 'true'\n  - source_labels:\n    - __meta_kubernetes_pod_phase\n\
+    \    action: keep\n    regex: Running\n  - source_labels:\n    - __meta_kubernetes_pod_label_app\n\
+    \    target_label: servico\n"
+  alertas.yml: "groups:\n  - name: coleta\n    rules:\n      - alert: ServicoIndisponivel\n\
+    \        expr: up{job=\"servicos\"} == 0\n        for: 15s\n        labels: {severity:\
+    \ critical}\n        annotations: {summary: 'Instância {{ $labels.instance }}\
+    \ não responde há 15 segundos'}\n      - alert: ErrosNaAPI\n        expr: sum(rate(http_requests_total{status=~\"\
+    5..\"}[1m])) > 0.1\n        for: 15s\n        labels: {severity: warning}\n  \
+    \      annotations: {summary: 'A API apresenta respostas 5xx'}\n      - alert:\
+    \ ConsumidorAusente\n        expr: absent(up{job=\"servicos\",servico=\"notificacoes-service\"\
+    })\n        for: 15s\n        labels: {severity: warning}\n        annotations:\
+    \ {summary: 'Nenhuma instância do consumidor foi descoberta'}\n"
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: loki-config
+  namespace: coleta
+  labels:
+    app: loki-config
+data:
+  loki.yml: "auth_enabled: false\nserver:\n  http_listen_port: 3100\ncommon:\n  path_prefix:\
+    \ /loki\n  replication_factor: 1\n  ring:\n    kvstore: {store: inmemory}\n  storage:\n\
+    \    filesystem:\n      chunks_directory: /loki/chunks\n      rules_directory:\
+    \ /loki/rules\nschema_config:\n  configs:\n    - from: '2024-01-01'\n      store:\
+    \ tsdb\n      object_store: filesystem\n      schema: v13\n      index: {prefix:\
+    \ index_, period: 24h}\nanalytics:\n  reporting_enabled: false\n"
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: grafana-fontes
+  namespace: coleta
+  labels:
+    app: grafana-fontes
+data:
+  fontes.yml: "apiVersion: 1\ndatasources:\n  - name: Prometheus\n    uid: prometheus\n\
+    \    type: prometheus\n    access: proxy\n    url: http://prometheus:9090\n  \
+    \  isDefault: true\n  - name: Loki\n    uid: loki\n    type: loki\n    access:\
+    \ proxy\n    url: http://loki:3100\n"
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: grafana-paineis
+  namespace: coleta
+  labels:
+    app: grafana-paineis
+data:
+  painel.yml: "apiVersion: 1\nproviders:\n  - name: Coleta\n    type: file\n    options:\n\
+    \      path: /var/lib/grafana/dashboards\n"
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: grafana-dashboard
+  namespace: coleta
+  labels:
+    app: grafana-dashboard
+data:
+  coleta.json: "{\n  \"uid\": \"coleta\",\n  \"title\": \"Coleta Feira — Sistemas\
+    \ Distribuídos\",\n  \"schemaVersion\": 39,\n  \"version\": 1,\n  \"refresh\"\
+    : \"5s\",\n  \"time\": {\n    \"from\": \"now-15m\",\n    \"to\": \"now\"\n  },\n\
+    \  \"panels\": [\n    {\n      \"id\": 1,\n      \"title\": \"Instâncias saudáveis\"\
+    ,\n      \"type\": \"stat\",\n      \"datasource\": {\n        \"type\": \"prometheus\"\
+    ,\n        \"uid\": \"prometheus\"\n      },\n      \"gridPos\": {\n        \"\
+    x\": 0,\n        \"y\": 0,\n        \"w\": 6,\n        \"h\": 4\n      },\n  \
+    \    \"targets\": [\n        {\n          \"refId\": \"A\",\n          \"expr\"\
+    : \"sum(up{job=\\\"servicos\\\"})\",\n          \"legendFormat\": \"{{servico}}\
+    \ {{instance}} {{status}}\"\n        }\n      ]\n    },\n    {\n      \"id\":\
+    \ 2,\n      \"title\": \"Requisições por segundo\",\n      \"type\": \"timeseries\"\
+    ,\n      \"datasource\": {\n        \"type\": \"prometheus\",\n        \"uid\"\
+    : \"prometheus\"\n      },\n      \"gridPos\": {\n        \"x\": 6,\n        \"\
+    y\": 0,\n        \"w\": 18,\n        \"h\": 8\n      },\n      \"targets\": [\n\
+    \        {\n          \"refId\": \"A\",\n          \"expr\": \"sum by (servico)\
+    \ (rate(http_requests_total[1m]))\",\n          \"legendFormat\": \"{{servico}}\
+    \ {{instance}} {{status}}\"\n        }\n      ]\n    },\n    {\n      \"id\":\
+    \ 3,\n      \"title\": \"Latência p95 por serviço\",\n      \"type\": \"timeseries\"\
+    ,\n      \"datasource\": {\n        \"type\": \"prometheus\",\n        \"uid\"\
+    : \"prometheus\"\n      },\n      \"gridPos\": {\n        \"x\": 0,\n        \"\
+    y\": 8,\n        \"w\": 12,\n        \"h\": 8\n      },\n      \"targets\": [\n\
+    \        {\n          \"refId\": \"A\",\n          \"expr\": \"histogram_quantile(0.95,\
+    \ sum by (le,servico) (rate(http_request_duration_seconds_bucket[1m])))\",\n \
+    \         \"legendFormat\": \"{{servico}} {{instance}} {{status}}\"\n        }\n\
+    \      ]\n    },\n    {\n      \"id\": 4,\n      \"title\": \"Respostas por instância\
+    \ (balanceamento)\",\n      \"type\": \"timeseries\",\n      \"datasource\": {\n\
+    \        \"type\": \"prometheus\",\n        \"uid\": \"prometheus\"\n      },\n\
+    \      \"gridPos\": {\n        \"x\": 12,\n        \"y\": 8,\n        \"w\": 12,\n\
+    \        \"h\": 8\n      },\n      \"targets\": [\n        {\n          \"refId\"\
+    : \"A\",\n          \"expr\": \"sum by (instance) (rate(http_requests_total{servico=\\\
+    \"coleta-service\\\"}[1m]))\",\n          \"legendFormat\": \"{{servico}} {{instance}}\
+    \ {{status}}\"\n        }\n      ]\n    },\n    {\n      \"id\": 5,\n      \"\
+    title\": \"Erros HTTP\",\n      \"type\": \"timeseries\",\n      \"datasource\"\
+    : {\n        \"type\": \"prometheus\",\n        \"uid\": \"prometheus\"\n    \
+    \  },\n      \"gridPos\": {\n        \"x\": 0,\n        \"y\": 16,\n        \"\
+    w\": 24,\n        \"h\": 7\n      },\n      \"targets\": [\n        {\n      \
+    \    \"refId\": \"A\",\n          \"expr\": \"sum by (servico,status) (rate(http_requests_total{status=~\\\
+    \"[45]..\\\"}[1m]))\",\n          \"legendFormat\": \"{{servico}} {{instance}}\
+    \ {{status}}\"\n        }\n      ]\n    },\n    {\n      \"id\": 6,\n      \"\
+    title\": \"Logs centralizados — use Explore para filtrar correlation_id\",\n \
+    \     \"type\": \"logs\",\n      \"datasource\": {\n        \"type\": \"loki\"\
+    ,\n        \"uid\": \"loki\"\n      },\n      \"gridPos\": {\n        \"x\": 0,\n\
+    \        \"y\": 23,\n        \"w\": 24,\n        \"h\": 12\n      },\n      \"\
+    targets\": [\n        {\n          \"refId\": \"A\",\n          \"expr\": \"{servico=~\\\
+    \".+\\\"} | json\",\n          \"queryType\": \"range\"\n        }\n      ],\n\
+    \      \"options\": {\n        \"showTime\": true,\n        \"sortOrder\": \"\
+    Descending\",\n        \"wrapLogMessage\": true\n      }\n    },\n    {\n    \
+    \  \"id\": 7,\n      \"title\": \"Alertas ativos\",\n      \"type\": \"table\"\
+    ,\n      \"datasource\": {\n        \"type\": \"prometheus\",\n        \"uid\"\
+    : \"prometheus\"\n      },\n      \"gridPos\": {\n        \"x\": 0,\n        \"\
+    y\": 4,\n        \"w\": 6,\n        \"h\": 4\n      },\n      \"targets\": [\n\
+    \        {\n          \"refId\": \"A\",\n          \"expr\": \"ALERTS{alertstate=\\\
+    \"firing\\\"}\",\n          \"instant\": true,\n          \"format\": \"table\"\
+    \n        }\n      ]\n    },\n    {\n      \"id\": 8,\n      \"title\": \"Memória\
+    \ residente por instância\",\n      \"type\": \"timeseries\",\n      \"datasource\"\
+    : {\n        \"type\": \"prometheus\",\n        \"uid\": \"prometheus\"\n    \
+    \  },\n      \"gridPos\": {\n        \"x\": 0,\n        \"y\": 35,\n        \"\
+    w\": 24,\n        \"h\": 8\n      },\n      \"targets\": [\n        {\n      \
+    \    \"refId\": \"A\",\n          \"expr\": \"process_resident_memory_bytes\"\
+    ,\n          \"legendFormat\": \"{{servico}} {{instance}}\"\n        }\n     \
+    \ ],\n      \"fieldConfig\": {\n        \"defaults\": {\n          \"unit\": \"\
+    bytes\"\n        },\n        \"overrides\": []\n      }\n    }\n  ]\n}"
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: prometheus
+  namespace: coleta
+  labels:
+    app: prometheus
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: prometheus
+  namespace: coleta
+  labels:
+    app: prometheus
+rules:
+- apiGroups:
+  - ''
+  resources:
+  - pods
+  verbs:
+  - get
+  - list
+  - watch
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: prometheus
+  namespace: coleta
+  labels:
+    app: prometheus
+subjects:
+- kind: ServiceAccount
+  name: prometheus
+  namespace: coleta
+roleRef:
+  kind: Role
+  name: prometheus
+  apiGroup: rbac.authorization.k8s.io
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: prometheus
+  namespace: coleta
+  labels:
+    app: prometheus
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: prometheus
+  strategy:
+    rollingUpdate:
+      maxUnavailable: 0
+      maxSurge: 1
+  template:
+    metadata:
+      labels:
+        app: prometheus
+    spec:
+      terminationGracePeriodSeconds: 20
+      containers:
+      - name: prometheus
+        image: prom/prometheus:v3.5.0
+        ports:
+        - containerPort: 9090
+        resources:
+          requests:
+            cpu: 50m
+            memory: 128Mi
+          limits:
+            memory: 512Mi
+        volumeMounts:
+        - name: prometheus-config
+          mountPath: /etc/prometheus
+      volumes:
+      - name: prometheus-config
+        configMap:
+          name: prometheus-config
+      serviceAccountName: prometheus
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: prometheus
+  namespace: coleta
+  labels:
+    app: prometheus
+spec:
+  selector:
+    app: prometheus
+  ports:
+  - port: 9090
+    targetPort: 9090
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: loki
+  namespace: coleta
+  labels:
+    app: loki
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: loki
+  strategy:
+    rollingUpdate:
+      maxUnavailable: 0
+      maxSurge: 1
+  template:
+    metadata:
+      labels:
+        app: loki
+    spec:
+      terminationGracePeriodSeconds: 20
+      containers:
+      - name: loki
+        image: grafana/loki:3.5.1
+        ports:
+        - containerPort: 3100
+        resources:
+          requests:
+            cpu: 50m
+            memory: 128Mi
+          limits:
+            memory: 512Mi
+        volumeMounts:
+        - name: loki-config
+          mountPath: /etc/loki
+        args:
+        - -config.file=/etc/loki/loki.yml
+      volumes:
+      - name: loki-config
+        configMap:
+          name: loki-config
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: loki
+  namespace: coleta
+  labels:
+    app: loki
+spec:
+  selector:
+    app: loki
+  ports:
+  - port: 3100
+    targetPort: 3100
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: grafana
+  namespace: coleta
+  labels:
+    app: grafana
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: grafana
+  strategy:
+    rollingUpdate:
+      maxUnavailable: 0
+      maxSurge: 1
+  template:
+    metadata:
+      labels:
+        app: grafana
+    spec:
+      terminationGracePeriodSeconds: 20
+      containers:
+      - name: grafana
+        image: grafana/grafana:12.1.0
+        ports:
+        - containerPort: 3000
+        resources:
+          requests:
+            cpu: 50m
+            memory: 128Mi
+          limits:
+            memory: 512Mi
+        volumeMounts:
+        - name: grafana-fontes
+          mountPath: /etc/grafana/provisioning/datasources
+        - name: grafana-paineis
+          mountPath: /etc/grafana/provisioning/dashboards
+        - name: grafana-dashboard
+          mountPath: /var/lib/grafana/dashboards
+        env:
+        - name: GF_SECURITY_ADMIN_PASSWORD
+          valueFrom:
+            secretKeyRef:
+              name: coleta-segredos
+              key: GRAFANA_PASSWORD
+        - name: GF_USERS_ALLOW_SIGN_UP
+          value: 'false'
+        - name: GF_ANALYTICS_REPORTING_ENABLED
+          value: 'false'
+      volumes:
+      - name: grafana-fontes
+        configMap:
+          name: grafana-fontes
+      - name: grafana-paineis
+        configMap:
+          name: grafana-paineis
+      - name: grafana-dashboard
+        configMap:
+          name: grafana-dashboard
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: grafana
+  namespace: coleta
+  labels:
+    app: grafana
+spec:
+  selector:
+    app: grafana
+  ports:
+  - port: 3000
+    targetPort: 3000

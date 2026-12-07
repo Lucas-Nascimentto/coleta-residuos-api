@@ -1,13 +1,7 @@
-# Ecopontos Service
+# ecopontos-service
 
-**Responsabilidade:** cadastro e busca geoespacial de pontos de entrega
-voluntária de recicláveis, filtráveis por material aceito.
+Catálogo fixo de quatro ecopontos, filtro por material e distância Haversine com `lat`/`lon`. Rejeita coordenadas ausentes, vazias e fora de faixa. Exige token de serviço internamente.
 
-**Dado próprio:** PostgreSQL com extensão PostGIS para consultas geoespaciais
-(distância, bounding box).
+Todos os serviços publicam `/health` e `/metrics`; Ocorrências e Notificações também usam `/ready` para dependências. Logs JSON vão ao stdout e opcionalmente ao Loki com Correlation ID.
 
-**Contrato:** `GET /ecopontos?material=`.
-
-**Status:** implementado (Etapa 2), dados in-memory (PostGIS ainda não).
-`GET /ecopontos?material=oleo&lat=-12.25&lon=-38.96` — `material` inválido retorna 400; com `lat`/`lon`
-ordena por distância (haversine, campo `distancia_km`). Expõe `GET /health`.
+Execute pelo [README principal](../../README.md). Build pela raiz: `docker build -f services/Dockerfile --build-arg SERVICE=ecopontos-service -t coleta/ecopontos-service:dev .`. Contratos em [docs/openapi.yaml](../../docs/openapi.yaml) e [evento-status.schema.json](../../docs/evento-status.schema.json).

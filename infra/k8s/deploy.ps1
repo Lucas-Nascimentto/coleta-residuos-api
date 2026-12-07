@@ -1,67 +1,77 @@
-﻿# Sobe TUDO no Kubernetes local (kind): cluster, imagens, ingress, metrics-server, broker, banco e servicos.
-# Uso (PowerShell, a partir da raiz do repositorio):
-#   powershell -ExecutionPolicy Bypass -File .\infra\k8s\deploy.ps1
-# Pre-requisitos: Docker Desktop (aberto), kind e kubectl no PATH. Veja infra\k8s\README.md.
-# (Arquivo apenas em ASCII de proposito: o PowerShell 5.1 corrompe acentos em UTF-8 sem BOM.)
-
+# Ambiente completo local. Portas 8088/8443; nao precisa editar hosts.
 $ErrorActionPreference = 'Stop'
 $raiz = (Resolve-Path (Join-Path $PSScriptRoot '..\..')).Path
-$k8s  = Join-Path $raiz 'infra\k8s'
-$cluster = 'coleta'
-$servicos = @('coleta-service', 'ecopontos-service', 'ocorrencias-service', 'notificacoes-service')
-
+$k8s = Join-Path $raiz 'infra\k8s'
+$servicos = @('coleta-service','ecopontos-service','ocorrencias-service','notificacoes-service','auth-service','api-gateway')
+Set-Location $raiz
 function Executar {
     & $args[0] $args[1..($args.Length - 1)]
     if ($LASTEXITCODE -ne 0) { throw "Comando falhou: $($args -join ' ')" }
 }
-
-foreach ($cmd in 'docker', 'kind', 'kubectl') {
-    if (-not (Get-Command $cmd -ErrorAction SilentlyContinue)) {
-        throw "'$cmd' nao encontrado no PATH. Instale-o (veja infra\k8s\README.md)."
-    }
+foreach ($cmd in 'docker','kind','kubectl') {
+    if (-not (Get-Command $cmd -ErrorAction SilentlyContinue)) { throw "Instale $cmd antes de continuar (infra/k8s/README.md)." }
 }
-docker info *> $null
-if ($LASTEXITCODE -ne 0) { throw 'O Docker Desktop nao esta rodando. Abra-o e tente de novo.' }
-
-Write-Host '==> 1/6 Cluster kind' -ForegroundColor Cyan
-if ((kind get clusters) -contains $cluster) {
-    Write-Host "Cluster '$cluster' ja existe, reutilizando."
+Executar docker info --format '{{.ServerVersion}}'
+& (Join-Path $raiz 'scripts\iniciar.ps1') -SemSubir
+Write-Host '1/6 Cluster kind' -ForegroundColor Cyan
+if ((kind get clusters) -notcontains 'coleta') {
+    Executar kind create cluster --name coleta --image kindest/node:v1.34.0 --config (Join-Path $k8s 'kind-config.yaml')
 } else {
-    Executar kind create cluster --name $cluster --config (Join-Path $k8s 'kind-config.yaml')
+    $nodes = @(docker ps -a --filter 'label=io.x-k8s.kind.cluster=coleta' --format '{{.Names}}')
+    foreach ($node in $nodes) { Executar docker start $node }
 }
-Executar kubectl config use-context "kind-$cluster"
-
-Write-Host '==> 2/6 Build das imagens e carga no cluster' -ForegroundColor Cyan
+# Cada comando usa contexto explicito: nao modifica o contexto preferido do usuario.
+$env:KUBECONFIG = if ($env:KUBECONFIG) { $env:KUBECONFIG } else { Join-Path $env:USERPROFILE '.kube\config' }
+Write-Host '2/6 Imagens' -ForegroundColor Cyan
 foreach ($s in $servicos) {
-    Executar docker build -t "coleta/${s}:dev" (Join-Path $raiz "services\$s")
-    Executar kind load docker-image "coleta/${s}:dev" --name $cluster
+    Executar docker build -f services/Dockerfile --build-arg "SERVICE=$s" -t "coleta/${s}:dev" $raiz
+    Executar kind load docker-image "coleta/${s}:dev" --name coleta
 }
-
-Write-Host '==> 3/6 Ingress NGINX' -ForegroundColor Cyan
-Executar kubectl apply -f 'https://raw.githubusercontent.com/kubernetes/ingress-nginx/main/deploy/static/provider/kind/deploy.yaml'
-Executar kubectl wait --namespace ingress-nginx --for=condition=ready pod --selector=app.kubernetes.io/component=controller --timeout=240s
-
-Write-Host '==> 4/6 metrics-server (necessario para o auto scaling)' -ForegroundColor Cyan
-Executar kubectl apply -f 'https://github.com/kubernetes-sigs/metrics-server/releases/latest/download/components.yaml'
-Executar kubectl patch deployment metrics-server -n kube-system --type=json --patch-file (Join-Path $k8s 'metrics-server-patch.json')
-
-Write-Host '==> 5/6 Namespace, segredos, RabbitMQ e MongoDB' -ForegroundColor Cyan
-foreach ($f in '00-namespace.yaml', '01-segredos.yaml', '10-rabbitmq.yaml', '11-mongo.yaml') {
-    Executar kubectl apply -f (Join-Path $k8s $f)
+Write-Host '3/6 Segredos locais e configuracao' -ForegroundColor Cyan
+Executar kubectl --context kind-coleta apply -f (Join-Path $k8s '00-namespace.yaml')
+$vars = @{}
+Get-Content -LiteralPath (Join-Path $raiz '.env') | ForEach-Object {
+    if ($_ -match '^([A-Z_]+)=(.+)$') { $vars[$matches[1]] = $matches[2] }
 }
-Executar kubectl -n coleta rollout status deployment/rabbitmq --timeout=240s
-Executar kubectl -n coleta rollout status deployment/mongo --timeout=240s
-
-Write-Host '==> 6/6 Servicos, auto scaling e ingress' -ForegroundColor Cyan
-foreach ($f in '20-coleta-service.yaml', '21-ecopontos-service.yaml', '22-ocorrencias-service.yaml', '23-notificacoes-service.yaml', '30-hpa.yaml', '40-ingress.yaml') {
-    Executar kubectl apply -f (Join-Path $k8s $f)
+$linhas = Get-Content -LiteralPath (Join-Path $raiz '.env')
+$linhas += "RABBITMQ_URL=amqp://coleta:$($vars['RABBITMQ_PASSWORD'])@rabbitmq:5672"
+$linhas += "MONGO_URL=mongodb://ocorrencias:$($vars['MONGO_OCORRENCIAS_PASSWORD'])@mongo:27017/ocorrencias"
+$linhas += "MONGO_NOTIFICACOES_URL=mongodb://notificacoes:$($vars['MONGO_NOTIFICACOES_PASSWORD'])@mongo:27017/notificacoes"
+$segredo = Join-Path $raiz '.local\k8s.env'
+[IO.File]::WriteAllLines($segredo, $linhas, [Text.UTF8Encoding]::new($false))
+# Os YAMLs com dados sensiveis ficam exclusivamente em .local (ignorado pelo Git).
+$destino = Join-Path $raiz '.local\k8s-secret.yaml'
+$yaml = & kubectl --context kind-coleta -n coleta create secret generic coleta-segredos "--from-env-file=$segredo" --dry-run=client -o yaml
+if ($LASTEXITCODE -ne 0) { throw 'Falha ao gerar Secret.' }
+[IO.File]::WriteAllLines($destino, $yaml, [Text.UTF8Encoding]::new($false))
+Executar kubectl --context kind-coleta apply -f $destino
+$yaml = & kubectl --context kind-coleta -n coleta create secret tls coleta-tls "--cert=$(Join-Path $raiz '.local\cert.pem')" "--key=$(Join-Path $raiz '.local\key.pem')" --dry-run=client -o yaml
+if ($LASTEXITCODE -ne 0) { throw 'Falha ao gerar TLS.' }
+$destino = Join-Path $raiz '.local\k8s-tls.yaml'
+[IO.File]::WriteAllLines($destino, $yaml, [Text.UTF8Encoding]::new($false))
+Executar kubectl --context kind-coleta apply -f $destino
+$yaml = & kubectl --context kind-coleta -n coleta create configmap mongo-init "--from-file=init.js=$(Join-Path $raiz 'infra\mongo\init.js')" --dry-run=client -o yaml
+if ($LASTEXITCODE -ne 0) { throw 'Falha ao gerar ConfigMap.' }
+$destino = Join-Path $raiz '.local\mongo-init.yaml'
+[IO.File]::WriteAllLines($destino, $yaml, [Text.UTF8Encoding]::new($false))
+Executar kubectl --context kind-coleta apply -f $destino
+Write-Host '4/6 Banco e mensageria persistentes' -ForegroundColor Cyan
+foreach ($f in '10-rabbitmq.yaml','11-mongo.yaml') { Executar kubectl --context kind-coleta apply -f (Join-Path $k8s $f) }
+foreach ($s in 'mongo','rabbitmq') { Executar kubectl --context kind-coleta -n coleta rollout status "deployment/$s" --timeout=240s }
+Write-Host '5/6 Servicos, HTTPS e telemetria' -ForegroundColor Cyan
+Get-ChildItem -LiteralPath $k8s -Filter '*.yaml' | Where-Object { $_.Name -match '^(2[0-9]|40|50)-' } | ForEach-Object {
+    Executar kubectl --context kind-coleta apply -f $_.FullName
 }
-foreach ($s in $servicos) { Executar kubectl -n coleta rollout status "deployment/$s" --timeout=240s }
-
-Write-Host ''
-Write-Host 'PRONTO. Falta um passo manual (uma unica vez), como Administrador:' -ForegroundColor Green
-Write-Host '  Adicione esta linha ao arquivo C:\Windows\System32\drivers\etc\hosts :'
-Write-Host '      127.0.0.1 api.coletafeira.local'
-Write-Host ''
-Write-Host 'Depois teste:  curl.exe http://api.coletafeira.local:8088/bairros'
-Write-Host 'E o fluxo todo: $env:BASE_URL="http://api.coletafeira.local:8088"; node scripts\smoke-test.js'
+foreach ($s in $servicos) {
+    Executar kubectl --context kind-coleta -n coleta rollout restart "deployment/$s"
+    Executar kubectl --context kind-coleta -n coleta rollout status "deployment/$s" --timeout=240s
+}
+Write-Host '6/6 Metricas e autoescalonamento' -ForegroundColor Cyan
+Executar kubectl --context kind-coleta apply -f 'https://github.com/kubernetes-sigs/metrics-server/releases/download/v0.8.0/components.yaml'
+Executar kubectl --context kind-coleta -n kube-system patch deployment metrics-server --type=json --patch-file (Join-Path $k8s 'metrics-server-patch.json')
+Executar kubectl --context kind-coleta -n kube-system rollout status deployment/metrics-server --timeout=240s
+Executar kubectl --context kind-coleta apply -f (Join-Path $k8s '30-hpa.yaml')
+Executar kubectl --context kind-coleta -n coleta rollout status deployment/edge --timeout=120s
+Write-Host 'PRONTO: https://localhost:8443 | Senhas: .local\ACESSOS.txt' -ForegroundColor Green
+Write-Host 'Grafana: kubectl --context kind-coleta -n coleta port-forward svc/grafana 3005:3000'
+Write-Host 'Testes: node scripts/smoke-test.js | node scripts/carga.js'

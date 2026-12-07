@@ -1,39 +1,99 @@
-# Banco do Ocorrências Service (database per service). Dev: sem volume persistente.
-# Produção: MongoDB Atlas / DocumentDB com backups automáticos.
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: mongo-dados
+  namespace: coleta
+  labels:
+    app: mongo-dados
+spec:
+  accessModes:
+  - ReadWriteOnce
+  resources:
+    requests:
+      storage: 1Gi
+---
 apiVersion: apps/v1
 kind: Deployment
 metadata:
   name: mongo
   namespace: coleta
-  labels: {app: mongo}
+  labels:
+    app: mongo
 spec:
   replicas: 1
   selector:
-    matchLabels: {app: mongo}
+    matchLabels:
+      app: mongo
+  strategy:
+    type: Recreate
   template:
     metadata:
-      labels: {app: mongo}
+      labels:
+        app: mongo
     spec:
+      terminationGracePeriodSeconds: 20
       containers:
-        - name: mongo
-          image: mongo:7
-          ports:
-            - containerPort: 27017
-          readinessProbe:
-            exec: {command: ["mongosh", "--quiet", "--eval", "db.adminCommand('ping').ok"]}
-            initialDelaySeconds: 10
-            periodSeconds: 10
-            timeoutSeconds: 5
-          resources:
-            requests: {cpu: 100m, memory: 256Mi}
-            limits: {memory: 512Mi}
+      - name: mongo
+        image: mongo:7
+        ports:
+        - containerPort: 27017
+        resources:
+          requests:
+            cpu: 100m
+            memory: 256Mi
+          limits:
+            memory: 768Mi
+        env:
+        - name: MONGO_INITDB_ROOT_USERNAME
+          value: admin
+        - name: MONGO_INITDB_ROOT_PASSWORD
+          valueFrom:
+            secretKeyRef:
+              name: coleta-segredos
+              key: MONGO_ROOT_PASSWORD
+        - name: MONGO_OCORRENCIAS_PASSWORD
+          valueFrom:
+            secretKeyRef:
+              name: coleta-segredos
+              key: MONGO_OCORRENCIAS_PASSWORD
+        - name: MONGO_NOTIFICACOES_PASSWORD
+          valueFrom:
+            secretKeyRef:
+              name: coleta-segredos
+              key: MONGO_NOTIFICACOES_PASSWORD
+        volumeMounts:
+        - name: dados
+          mountPath: /data/db
+        - name: init
+          mountPath: /docker-entrypoint-initdb.d
+        readinessProbe:
+          exec:
+            command:
+            - mongosh
+            - --quiet
+            - --eval
+            - db.adminCommand('ping').ok
+          initialDelaySeconds: 15
+          periodSeconds: 5
+          timeoutSeconds: 5
+      volumes:
+      - name: dados
+        persistentVolumeClaim:
+          claimName: mongo-dados
+      - name: init
+        configMap:
+          name: mongo-init
 ---
 apiVersion: v1
 kind: Service
 metadata:
   name: mongo
   namespace: coleta
+  labels:
+    app: mongo
 spec:
-  selector: {app: mongo}
+  selector:
+    app: mongo
   ports:
-    - {port: 27017, targetPort: 27017}
+  - port: 27017
+    targetPort: 27017
